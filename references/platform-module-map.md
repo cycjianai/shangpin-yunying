@@ -21,7 +21,7 @@ writer、Cookie、回读器或成功捷径。
 | `meituan` | `planned` | `implemented` | `planned` | `planned` | `planned` |
 | `eleme` | `planned` | `planned` | `planned` | `planned` | `planned` |
 | `aoxiang` | `implemented` | `implemented` | `implemented` | `planned` | `planned` |
-| `taobao_flash` | `planned` | `planned` | `planned` | `planned` | `planned` |
+| `taobao_flash` | `implemented` | `implemented` | `planned` | `planned` | `planned` |
 | `minicheng` | `implemented` | `planned` | `planned` | `implemented` | `planned` |
 
 美团 `unavailable_one_pass` 可以调用其模块内已注册的真实资质资料导入，但不等于独立
@@ -35,7 +35,7 @@ writer、Cookie、回读器或成功捷径。
 | `meituan` | `runtime_guided` | `runtime_guided` | `runtime_guided` | `planned` |
 | `eleme` | `runtime_guided` | `planned` | `planned` | `planned` |
 | `aoxiang` | `planned` | `implemented` | `planned` | `planned` |
-| `taobao_flash` | `planned` | `planned` | `planned` | `planned` |
+| `taobao_flash` | `planned` | `implemented` | `planned` | `planned` |
 
 牵牛花另有 `headquarters_price_fill=runtime_guided`：按授权货盘补齐空总部零售价，优先当前官方 Excel 导入；
 它独立于 `price_push`，不能推断门店、活动价或其他平台调价已实现。详见 `tasks/qnh-headquarters-price-fill.md`。

@@ -39,6 +39,10 @@ def main() -> int:
         ("牵牛花新增前后映射表按末尾1回退名称和条形码做搬品冲突复核", "qnh", "copy_conflict_reconciliation", "runtime_guided"),
         ("牵牛花把门店原商品SKU替换成新SKU，迁移渠道库存、库位、供应商关系和渠道状态，删除旧商品并将新商品上架", "qnh", "store_sku_replacement", "runtime_guided"),
         ("淘宝闪购直连商家平台批量调价", "taobao_flash", "price_push", "planned"),
+        ("淘宝闪购商品体检下架风险全部优化掉", "taobao_flash", "unavailable_one_pass", "implemented"),
+        ("淘宝闪购2836个有下架风险的商品，只做类目属性填充，其他不需要操作", "taobao_flash", "channel_attributes_only", "implemented"),
+        ("淘宝闪购商品信息编辑并调整错放类目", "taobao_flash", "product_editing", "implemented"),
+        ("牵牛花填充淘宝闪购渠道类目属性", "qnh", "channel_attributes_only", "implemented"),
         ("牵牛花排查H5guard 403", "qnh", "protected_request_maintenance", "runtime_guided"),
     ]
     for request, platform, task, status in cases:
@@ -113,7 +117,18 @@ def main() -> int:
             assert result["side_effect_policy"] == "read_only"
     result = run("--request-text", "牵牛花填充渠道类目属性，包括保质期")
     assert result["task_mode"] == "channel_attributes_only"
-    print(json.dumps({"passed": True, "cases": len(cases) + 15}, ensure_ascii=False))
+    tb_url_attr = run(
+        "--request-text",
+        "只做类目属性填充",
+        "--page-url",
+        "https://nr.ele.me/app/eleme-nr-bfe-newretail/common-next#/pc/commodityAI-PC/governance",
+    )
+    assert tb_url_attr["platform_adapter"] == "taobao_flash"
+    assert tb_url_attr["task_mode"] == "channel_attributes_only"
+    assert tb_url_attr["capability_status"] == "implemented"
+    assert tb_url_attr["intent"] == "execution"
+    assert run("--request-text", "淘宝闪购商品体检下架风险全部优化掉")["intent"] == "execution"
+    print(json.dumps({"passed": True, "cases": len(cases) + 17}, ensure_ascii=False))
     return 0
 
 

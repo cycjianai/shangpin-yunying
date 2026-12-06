@@ -213,9 +213,11 @@
       "adapter_reference": "references/platforms/taobao-flash.md",
       "tasks": {
         "channel_attributes_only": {
-          "status": "planned",
+          "status": "implemented",
           "task_reference": "references/tasks/channel-attributes.md",
-          "detail_references": []
+          "detail_references": [
+            "references/platforms/taobao-flash-playbook-and-pitfalls.md"
+          ]
         },
         "qualification_images_only": {
           "status": "planned",
@@ -223,9 +225,18 @@
           "detail_references": []
         },
         "unavailable_one_pass": {
-          "status": "planned",
+          "status": "implemented",
           "task_reference": "references/tasks/unavailable-one-pass.md",
-          "detail_references": []
+          "detail_references": [
+            "references/platforms/taobao-flash-playbook-and-pitfalls.md"
+          ]
+        },
+        "product_editing": {
+          "status": "implemented",
+          "task_reference": "references/tasks/product-editing.md",
+          "detail_references": [
+            "references/platforms/taobao-flash-playbook-and-pitfalls.md"
+          ]
         },
         "price_push": {
           "status": "planned",

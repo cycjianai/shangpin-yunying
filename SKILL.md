@@ -3,7 +3,7 @@ name: multiplatform-product-operations
 description: 为已授权的牵牛花、美团、饿了么、翱象、淘宝闪购和mini橙商家后台路由并执行商品治理；覆盖主图品牌水印扫描、渠道属性、不可售/不符合渠道规则、资质图、总部零售价补齐、调价、商品编辑与整店清空、医疗器械整店迁移、失败搬品重试、搬品冲突回退复核和门店旧新 SKU 替换迁移。严格按“第1级定平台 ➔ 第2级定任务能力 ➔ 第3级按需加载专属合同”渐进加载，标准运营工作簿统一映射到同一 7 表 Excel Schema。
 ---
 
-# 多平台商品运营自动化 v1.7.7（三级按需加载架构）
+# 多平台商品运营自动化 v1.8.0（三级按需加载架构）
 
 本文件是**第 0 层顶层路由与跨平台通用铁律入口**。
 为彻底杜绝跨平台规则混淆、字典串用或遗漏平台专属防坑红线，所有任务必须严格按 **“先定平台 ➔ 再定已实现能力 ➔ 按 `load_order` 按需加载专属合同”** 的三级金字塔架构执行。不要预读无关平台的 `references/`，也严禁把 A 平台的登录态、签名、请求、字典 ID、writer 或回读器用于 B 平台。
@@ -49,7 +49,7 @@ flowchart TD
 | **美团直连 (`meituan`)** | `waimaie.meituan.com` / `shangoue.meituan.com` / `yiyao.meituan.com` | [`platforms/meituan.md`](references/platforms/meituan.md) | • 闪购不可售/影响流量/误判申诉 (`implemented`)：[`platform-meituan.md`](references/platform-meituan.md)（含 41 大治理规则）<br>• 调价推送 (`runtime_guided`)：[`meituan.md`](references/meituan.md)<br>• 商品编辑、快照新增与整店清空 (`runtime_guided`)：[`meituan-product-editing.md`](references/meituan-product-editing.md)<br>• 医疗器械整店迁移 (`runtime_guided`)：[`meituan-medical-device-store-migration.md`](references/meituan-medical-device-store-migration.md) | • 区分买药（`yiyao`）与闪购商品管家运行时；首页“无法售卖”卡片实为 `effectType: 1+5+6` 之和，`effectType: 2` 涉审项需待 `effectType: 7` 终审重算后消退（严禁误重提或调 `submitAutoFix`）；<br>• 闪购审核页必须带 `&oldVersion=true` 锁定 `webpackChunkpackage_detail`，注入随机 Chunk ID；<br>• 审核页编辑必须在视图模型 `e.normalAttributesValueMap` 上编辑，经 `walle.g0(e)` 质检及 `_f / eN / z / Hq` 编译提交 `ie.sI ➔ ie.L0 ➔ ie.$W`；<br>• **全量商品保存、快照新增与整店清空硬红线（CDP 原生 RPC 注入）**：<br>① 严禁用外挂 HTTP/curl 脚本直连美团（必遭 Yoda 滑块拦截），必须通过 WebSocket 依附已登录 Chrome 实例，在 iframe（`#hashframe`）上下文调用原生请求/模块；<br>② 新增必须先调 `batchSaveHqTags` 同步两级店内分类并构建映射；整店清空分类必须按“先二级子分类 ➔ 后一级主分类”自底向上逆序调用 `_R(type: 2)`；<br>③ `skus` 数组对无条码商品必须强制注入 `commonProperty: { allowUpcEmpty: "true" }`，严禁遗漏导致接口抛错“条码不能为空”；新建商品必须将 `spuId/skuId` 清零；<br>④ 必须内置“Rich 完整模式 ➔ Strip Attrs 属性降级 ➔ Strip Media 媒体降级 ➔ 并发锁指数退避”三级容错引擎，确保 8,000+ 商品 100% 稳定落库。 |
 | **mini橙 (`minicheng`)** | `guodongcheng.cn` | [`platforms/minicheng.md`](references/platforms/minicheng.md) | • 渠道属性全量治理 (`implemented`)：[`minicheng-playbook-and-pitfalls.md`](references/platforms/minicheng-playbook-and-pitfalls.md) | • 修改前强制全量快照落盘（`artifacts/snapshots/minicheng_${storeCode}/`）；<br>• 遵循 Vue 双轨 Schema 绑定（`mtCatAttr` 数值化 `attrValueType` 匹配 `valueId`；`eleCatAttr` 字符串防 `null` 白屏与 `eleCatPropertyList` 同步）；<br>• 商品级销售单位 `skuList[i].unit` 与扩展属性单位双轨补齐，严禁裸数字。 |
 | **饿了么直连 (`eleme`)** | `ele.me`（非翱象域名） | [`platforms/eleme.md`](references/platforms/eleme.md) | • 调价推送 (`runtime_guided`)：[`eleme.md`](references/eleme.md) | 按当前页面证据执行调价与独立回读，未实现能力保持零写入。 |
-| **淘宝闪购 (`taobao_flash`)** | 淘宝闪购直连后台 | [`platforms/taobao-flash.md`](references/platforms/taobao-flash.md) | • 当前全部任务为 `planned` | 固定零写入，严禁借用牵牛花或翱象 writer。 |
+| **淘宝闪购 (`taobao_flash`)** | `nr.ele.me`（直连商家后台） | [`platforms/taobao-flash.md`](references/platforms/taobao-flash.md) | • 渠道类目属性 (`implemented`)：[`taobao-flash-playbook-and-pitfalls.md`](references/platforms/taobao-flash-playbook-and-pitfalls.md)<br>• 商品体检一键治理 (`implemented`)：[`taobao-flash-playbook-and-pitfalls.md`](references/platforms/taobao-flash-playbook-and-pitfalls.md)<br>• 商品编辑与类目调整 (`implemented`)：[`taobao-flash-playbook-and-pitfalls.md`](references/platforms/taobao-flash-playbook-and-pitfalls.md) | • 仅属性填充固定 `controlTypeList: [231]` 物理隔离写，严禁误碰主图、图文详情、类目、价格、库存或上下架；<br>• 传图必走 `item.kunlun.alibaba-inc.com/pic/upload` 获取永久图窗链接（禁 OSS 临时链接），补图保护原首图 `isMaster: true`；<br>• 美妆 `国产/进口 = 国产` 联动补齐 `246650324` 化妆品生产许可证编号，误标 `散装` 预包装商品直接纠偏为 `预包装`；<br>• 商标侵权、贵价酒保证金、营业执照/特许备案硬边界一律停写转人工；多形态 Canary 回读无损后开启 **8 并发写 / 10 并发快照 / 跨店类目缓存**。 |
 
 ---
 
@@ -60,7 +60,7 @@ flowchart TD
 1. **【铁律 1：首单金丝雀（Canary）独立回读门禁 ➔ 通过后立即拉满最高并发】**
    - **严禁未验真直接盲跑全量，也严禁 Canary 通过后还在单线程慢跑**：
      1. **第一步（写前快照 + 首单 Canary 必做）**：任何批量修改任务启动时，必须先完成写前快照备份，并**单独取 1 个代表性商品（若含多规格商品，必须选 1 个多规格商品）**执行更新与平台正式接口独立回读，验证目标字段生效且**多规格子 SKU 数量、价格、各门店库存、各子规格独立库位 100% 零丢失**；
-     2. **第二步（Canary 通过后直接满速推进）**：首单 Canary 验证通过后，无需做 `1→2→4` 慢速阶梯试探，直接启用对应平台的最高稳定并发（牵牛花 `4 Tabs + 12 Workers`、翱象 `12~14 路 REST 并发`、美团直连 `常驻审核页内存并发`、mini橙 `8~12 Workers`）。
+     2. **第二步（Canary 通过后直接满速推进）**：首单 Canary 验证通过后，无需做 `1→2→4` 慢速阶梯试探，直接启用对应平台的最高稳定并发（牵牛花 `4 Tabs + 12 Workers`、翱象 `12~14 路 REST 并发`、美团直连 `常驻审核页内存并发`、mini橙 `8~12 Workers`、淘宝闪购直连 `读快照 10 并发 / 模板 6 并发+跨店缓存 / 写治理 8 并发`）。
 
 2. **【铁律 2：渠道属性全量 0 空白拉满与四级物化梯队（拒绝仅填必填、严禁反向优化）】**
    - **必填 + 非必填全量拉满**：无论是牵牛花、翱象还是 mini橙，**不仅要填必填项（`isRequired === 1` / `needFlag === 1`），所有非必填项（`isRequired === 2` / `needFlag === 0`）也必须按以下四级梯队全部回填，做到页面 0 空白**：

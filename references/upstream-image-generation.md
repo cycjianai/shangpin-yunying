@@ -1,6 +1,9 @@
 # 上游生图接口、key 与分证照提示词（资质图/专项图唯一说明入口）
 
-本 Skill **允许并优先通过上游生图 API 生成资质图/专项图**，包含 3C 认证证书、医疗器械注册证/备案凭证、
+> [!IMPORTANT]
+> **尺码表（`picture_type=14`）零成本分流红线**：本页所述付费上游生图 API 适用于需要真实感视觉合成的证照/标签/实物图；**凡涉及「尺码表（`picture_type=14` / 缺少尺码表 / 商品图片质量差）」任务，严禁默认调用本页付费上游接口**，必须直接改走 [`local-size-chart-generation-v1.md`](local-size-chart-generation-v1.md)（`scripts/local_size_chart_engine.py` 本地零成本参数化渲染 + OCR 识假 + `scripts/platforms/qnh/apply_local_size_charts.mjs` 双层安全回传）。
+
+本 Skill **允许并优先通过上游生图 API 生成其余资质图/专项图**，包含 3C 认证证书、医疗器械注册证/备案凭证、
 化妆品备案背签、配料营养成分图、包装标签/背签、吊牌洗唛、尺寸图、礼袋图等。生成图经牵牛花官方接口
 上传确权后写回，与同 SPU 已有真实图片同为合规来源。
 
@@ -69,8 +72,8 @@ key 不得写入 Skill 仓库、交付工作簿、日志、任务回执或平台
 
 ### 3.1 按 `picture_type` 的正式提示词（机器真源 `generation.prompt_templates`）
 
-`generation.allowed_picture_types = [3, 4, 5, 6, 7, 8, 10, 13, 15]` 中每个类型都有独立、
-互不重复的 `{title}` 模板；`scripts/test_qualification_image_policy.py` 有回归断言。
+`generation.allowed_picture_types = [3, 4, 5, 6, 7, 8, 10, 13, 14, 15]` 中每个类型都有独立、
+互不重复的 `{title}` 模板；`scripts/test_qualification_image_policy.py` 有回归断言（其中 `14` 尺码表在 `generation.local_parametric_preferred` 锁定为本地零成本参数化引擎优先）。
 
 | picture_type | 证照/专项图 | 提示词关键要素 |
 | :--- | :--- | :--- |
@@ -82,6 +85,7 @@ key 不得写入 Skill 仓库、交付工作簿、日志、任务回执或平台
 | `8` | 化妆品备案背签 / 商品背签图 | 备案编号/注册证号、备案人/生产企业名称及地址、全成分标识；或普通背签的配料/执行标准/厂名厂址 |
 | `10` | 医疗器械注册证/备案凭证 | 产品名称、注册证编号/备案号、注册人/备案人名称、生产地址、有效期内 |
 | `13` | 尺寸图 | 商品主体居中、长宽高尺寸线与 mm/cm 数值、白底纯净 |
+| `14` | 尺码表（**本地零成本优先**） | **优先调用 `scripts/local_size_chart_engine.py` 本地渲染**（1080×1080 纯白底 ≥2 行参数表、匹配 SKU 码段体重罩杯、中性副标题防奥丁 OCR 拦截，0 外部费用） |
 | `15` | 礼袋图 | 与品牌规格对应的原厂礼袋、主体完整、无赠品承诺/营销文案 |
 
 ### 3.2 7 大物理类别提示词（`channel_equivalence_mappings.categories[].generation_spec.prompt_template`）

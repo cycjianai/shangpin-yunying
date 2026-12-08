@@ -135,6 +135,10 @@ ACTION_SPECS: dict[str, dict[str, Any]] = {
     "build_authentic_picture_plans": _spec(
         "scripts/build_authentic_special_picture_plans.py", budget_key="ocr"
     ),
+    "generate_local_size_charts": _spec("scripts/local_size_chart_engine.py"),
+    "apply_local_size_charts": _spec(
+        "scripts/platforms/qnh/apply_local_size_charts.mjs"
+    ),
     "provider_generation": _spec(
         "scripts/run_safe_special_picture_generation.py",
         budget_key="provider_submit",
@@ -202,6 +206,7 @@ RESOURCE_GATED_ACTIONS = {
     "apply_prepared_barrier_batch",
     "read_details_final",
     "image_upload",
+    "apply_local_size_charts",
     "plugin_task_execute",
     "plugin_readback",
     "plugin_history_freeze",
@@ -248,6 +253,8 @@ MODE_ALLOWED_ACTIONS: dict[str, set[str]] = {
         "build_formal_nutrition_jobs",
         "build_generated_picture_plans",
         "build_authentic_picture_plans",
+        "generate_local_size_charts",
+        "apply_local_size_charts",
         "provider_generation",
         "image_upload",
         "ocr",
@@ -273,6 +280,8 @@ MODE_ALLOWED_ACTIONS: dict[str, set[str]] = {
         "build_formal_nutrition_jobs",
         "build_generated_picture_plans",
         "build_authentic_picture_plans",
+        "generate_local_size_charts",
+        "apply_local_size_charts",
         "provider_generation",
         "image_upload",
         "ocr",
@@ -474,7 +483,7 @@ def route_request(request_text: str) -> dict[str, Any]:
     )
     unavailable = _contains(r"渠道不可售|不可售|下架|审核报错|退出不可售|变成可售", text)
     qualification = _contains(
-        r"资质图|专项图|配料.{0,4}图|营养.{0,6}图|背签|包装标签|尺寸图|吊牌|洗唛",
+        r"资质图|专项图|配料.{0,4}图|营养.{0,6}图|背签|包装标签|尺寸图|尺码表|吊牌|洗唛",
         text,
     )
     attributes = _contains(

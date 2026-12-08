@@ -17,6 +17,7 @@ from qualification_image_policy import (
     QualificationImagePolicyError,
     channel_equivalence_mappings,
     load_qualification_image_policy,
+    local_parametric_picture_types,
     validate_qualification_generation_job,
 )
 
@@ -72,6 +73,20 @@ assert not build_authentic_special_picture_plans.score_ocr(
     "factory_label",
     "中国国家强制性产品认证证书 生产企业 地址 产品型号",
 )[2]
+assert build_authentic_special_picture_plans.picture_kind(
+    {"picture_type": 14, "picture_title": "尺码表", "picture_desc": "尺码对照"}
+) == "size_chart"
+assert build_authentic_special_picture_plans.score_ocr(
+    "size_chart",
+    "尺码 衣长 胸围 94cm 建议体重 80-95斤",
+)[2]
+assert not build_authentic_special_picture_plans.score_ocr(
+    "size_chart",
+    "如何挑选袜子 AI生成 尺码 胸围 94cm",
+)[2]
+assert 14 in local_parametric_picture_types()
+assert generation["local_parametric_preferred"]["forbid_paid_upstream_api_by_default"] is True
+assert generation["local_parametric_preferred"]["external_api_cost"] == 0
 
 valid_job = {
     "tenant_scope": "tenant-test",

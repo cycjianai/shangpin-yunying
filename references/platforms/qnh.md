@@ -51,6 +51,10 @@ writer 和回读器不得复用于其他平台。
 - 多规格商品（`specType === 2` 或 `detail.skus.length > 1`）在补齐京东到家渠道类目与京东品牌（`ch300.brandInfo`）的同时，**必须同步检查并补齐京东到家销售属性（`ch300.saleAttrList`）与全量 SKU 规格关联（`sku.skuChannelInfoList` 中 `channelId === 300` 的 `saleAttrValueList`）**。
 - 若 `ch300.saleAttrList` 为空，页面会提示 `请至少选择1项` 且无法推送至京东到家渠道：必须调 `POST /qnh-gw5/api/v1/channelCategory/property/batchQuery` 获取该京东类目的 `jdSaleAttrList`，默认选第 1 个销售属性（`jdSaleAttrList[0]`）写入 `ch300.saleAttrList`，再将 `detail.skus` 中每个 SKU 的规格值（`sku.specName`）一一放入对应 SKU 的京东 `saleAttrValueList` 中关联，并携带 `{ field: 'jd_channel_category_property', coverToStore: 1 }` 保存后独立回读验真。
 
+### 铁律八：【尺码表（`pictureType=14`）零成本本地生成与隐藏门店自定义槽位穿透铁律】
+- **严禁为尺码表烧钱调用外部付费 AI 生图 API**：凡遇到 `缺少尺码表` / `商品图片质量差（缺少尺码表）` / 伪尺码表（如“如何挑选/D数表/AI生成水印/他牌商标”），必须先用 `scripts/local_size_chart_engine.py inspect` 精准识假，再用 `scripts/local_size_chart_engine.py generate` 本地零成本渲染 `1080×1080` 纯白底标准尺码表（按 17 大服饰鞋靴配饰品类与真实 SKU 码段/体重/罩杯匹配，强制 ≥ 2 行，副标题强制中性类目词防奥丁 OCR 误杀），完整规程见 [`local-size-chart-generation-v1.md`](../local-size-chart-generation-v1.md)。
+- **写回必查隐藏门店自定义槽位**：实测中即使门店 `customizedPicFlag === false`，部分商品在 `store/detail.mtSpecialPictureList[pictureType=14]` 中依然存在 `customized: true`（空值或旧坏图），仅改总部 `tenant/update/v2` 无法覆盖！统一使用 `scripts/platforms/qnh/apply_local_size_charts.mjs`：主档仅传 `{ field: 'mt_channel_category_property', coverToStore: 1 }`（严禁传 `spu_name`/`picture`），写后即查 `store/detail`，若 `storeSlot14.customized === true` 则自动发全字段 `store/update`（严禁携带 `configSnapshot` 防 `40010001`）穿透修复并执行 11 项零破坏独立回读 + `generalMultiSelectPush` 分批推送。
+
 ---
 
 ## 可复用快速进入流
@@ -73,7 +77,7 @@ writer 和回读器不得复用于其他平台。
 
 - 渠道属性：`implemented`；按路由器加载 `tasks/channel-attributes.md`。
 - 不可售一次过：`implemented`；加载 `tasks/unavailable-one-pass.md`。
-- 资质/专项图：`implemented`；加载 `tasks/qualification-images.md`。
+- 资质/专项图与尺码表：`implemented`；加载 `tasks/qualification-images.md` 与 [`local-size-chart-generation-v1.md`](../local-size-chart-generation-v1.md)（尺码表 `pictureType=14` 强制优先本地零成本生成）。
 - 插件属性填充：`implemented`，但必须实际运行插件，不能用直连结果冒充。
 - 原点搬品历史失败重试：`implemented`；只处理用户点名原结果中的失败成员。
 - 搬品冲突回退复核：`runtime_guided`；只处理映射表中明确标记名称/条码变化的行，仅在原任务证明末尾追加 `1` 时按该策略回退，只读比对并回填已确认的结果列。

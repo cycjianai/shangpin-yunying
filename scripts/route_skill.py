@@ -136,7 +136,7 @@ def infer_task(request_text: str) -> tuple[str | None, list[str]]:
         candidates.add("price_push")
     if contains(text, r"店内码", r"商品名称编辑", r"修改商品名", r"修改规格", r"修改条码", r"商品信息编辑", r"商品新增", r"创建商品", r"全店复制", r"快照导入", r"商品保存", r"商品信息保存", r"批量新增", r"unisave", r"整店清空", r"清空.*(?:商品|分类)", r"删除.*(?:全部商品|所有商品|店内分类)", r"(?:个商品|全部商品).*删除", r"调整.*类目", r"修改.*类目", r"错放类目", r"类目调整"):
         candidates.add("product_editing")
-    if contains(text, r"资质图", r"专项图", r"配料营养图", r"背签图", r"3c证书", r"吊牌", r"洗唛"):
+    if contains(text, r"资质图", r"专项图", r"配料营养图", r"背签图", r"3c证书", r"吊牌", r"洗唛", r"尺码表", r"缺少尺码表", r"尺码图"):
         candidates.add("qualification_images_only")
     if contains(text, r"不可售", r"无法售卖", r"审核未通过", r"影响流量", r"清退", r"不符合渠道规则", r"铺品异常", r"has_error", r"下架风险", r"强制下架", r"商品体检", r"体检优化", r"信息违规", r"图片不足", r"图文详情缺失"):
         candidates.add("unavailable_one_pass")
@@ -160,7 +160,7 @@ def infer_task(request_text: str) -> tuple[str | None, list[str]]:
         candidates.discard("product_editing")
         candidates.discard("copy_conflict_reconciliation")
     if "unavailable_one_pass" in candidates and "qualification_images_only" in candidates:
-        if contains(text, r"只.*(?:资质图|专项图|背签|营养图|3c)", r"仅.*(?:资质图|专项图|背签|营养图|3c)"):
+        if contains(text, r"只.*(?:资质图|专项图|背签|营养图|3c|尺码表)", r"仅.*(?:资质图|专项图|背签|营养图|3c|尺码表)"):
             candidates.discard("unavailable_one_pass")
         else:
             candidates.discard("qualification_images_only")
@@ -250,6 +250,12 @@ def route(args: argparse.Namespace, registry: dict[str, Any]) -> tuple[dict[str,
     elif intent in {"diagnosis", "implementation"}:
         load_order.extend(task_spec.get("detail_references") or [])
         load_order.extend(registry["shared"]["diagnosis_references"])
+
+    # Any request involving size charts immediately loads the zero-cost local generation contract.
+    if contains(args.request_text, r"尺码表", r"缺少尺码表", r"尺码图", r"size[_ -]?chart"):
+        local_size_ref = "references/local-size-chart-generation-v1.md"
+        if (ROOT / local_size_ref).is_file():
+            load_order.append(local_size_ref)
 
     if task_spec["status"] == "planned":
         side_effect_policy = "zero_writes_capability_not_implemented"

@@ -114,7 +114,20 @@ def load_qualification_image_policy() -> dict[str, Any]:
         raise QualificationImagePolicyError(
             "asset builder picture types must be allowed by generation policy"
         )
+    local_pref = generation.get("local_parametric_preferred")
+    if isinstance(local_pref, dict):
+        local_types = {int(item) for item in local_pref.get("picture_types") or []}
+        if not local_types.issubset(allowed_types):
+            raise QualificationImagePolicyError(
+                "local parametric preferred picture types must be allowed by generation policy"
+            )
     return policy
+
+
+def local_parametric_picture_types() -> set[int]:
+    policy = load_qualification_image_policy()
+    local_pref = policy.get("generation", {}).get("local_parametric_preferred") or {}
+    return {int(item) for item in local_pref.get("picture_types") or []}
 
 
 def qualification_default_budgets() -> dict[str, int]:

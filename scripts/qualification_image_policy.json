@@ -1,6 +1,6 @@
 {
   "schema": "qnh-qualification-image-policy-v1",
-  "policy_version": "1.0.0",
+  "policy_version": "1.1.0",
   "scope": {
     "platform": "qnh",
     "task_mode": "qualification_images_only",
@@ -44,7 +44,17 @@
       "prompt",
       "expected_text_tokens"
     ],
-    "allowed_picture_types": [3, 4, 5, 6, 7, 8, 10, 13, 15],
+    "allowed_picture_types": [3, 4, 5, 6, 7, 8, 10, 13, 14, 15],
+    "local_parametric_preferred": {
+      "picture_types": [14],
+      "engine_script": "scripts/local_size_chart_engine.py",
+      "qnh_apply_script": "scripts/platforms/qnh/apply_local_size_charts.mjs",
+      "external_api_cost": 0,
+      "forbid_paid_upstream_api_by_default": true,
+      "require_odin_neutral_subtitle": true,
+      "minimum_table_rows": 2,
+      "output_size": [1080, 1080]
+    },
     "prompt_templates": {
       "3": "商品名称：{title}\n生成一张能过平台认证的，确保真实有效，商品本商品对应的《商品包装标签图》，必须清晰展示生产企业名称（厂名）、生产企业地址（厂址）、产品型号/规格、执行标准号等关键说明文字，画面正向清晰。",
       "4": "商品名称：{title}\n生成一张能过平台认证的，确保真实有效，商品本商品对应的《中国国家强制性产品认证证书》（3C认证证书），证书需要在生效状态且在有效期内。证书需清晰完整，包含证书编号、委托人/生产者/生产企业、产品名称和型号规格、依据标准等必要信息，严禁使用虚假、涂抹或模糊的证书。",
@@ -54,6 +64,7 @@
       "8": "商品名称：{title}\n生成一张能过平台认证的，确保真实有效，商品本商品对应的《化妆品外包装背签图/商品背签图》，必须清晰展示化妆品备案编号/注册证号（如粤妆网备字...）、备案人/生产企业名称及地址、全成分标识，或普通商品背签的配料、执行标准、厂名与厂址，文字清晰可辨。",
       "10": "商品名称：{title}\n生成一张能过平台认证的，确保真实有效，商品本商品对应的《医疗器械注册证/第一类医疗器械备案凭证》，证书在有效期内，清晰包含产品名称、注册证编号/备案号、注册人/备案人名称及生产地址。",
       "13": "商品名称：{title}\n生成一张能过平台认证的，确保真实有效，商品本商品对应的《商品主体尺寸标注图》，画面居中展示商品实物主体，清晰标明长、宽、高各维度尺寸线与毫米/厘米标注数值，背景白底纯净。",
+      "14": "【优先走本地零成本参数化渲染 scripts/local_size_chart_engine.py，禁止默认调用付费外部生图 API】商品名称：{title}\n生成一张纯白底高清《详细尺码参考表》，使用干净中性类目副标题（不含营销/敏感词），至少展示2行与当前在售SKU一致的尺码与胸围/衣长/腰围/臀围/鞋码/体重等核心身体维度参数表格，边框清晰、文字无乱码无水印。",
       "15": "商品名称：{title}\n生成一张能过平台认证的，确保真实有效，商品本商品对应的《原厂礼袋图》，展示与当前商品品牌和规格对应的原厂礼袋，主体完整、文字清晰、背景整洁，不添加赠品承诺或营销文案。"
     },
     "prohibited_legal_content": {
@@ -122,6 +133,15 @@
         "label": "尺寸图",
         "required_fields": ["商品主体", "完整尺寸标注", "尺寸单位", "型号或规格"]
       },
+      "size_chart": {
+        "audit_tokens": ["缺少尺码表", "尺码表缺失", "【尺码表】"],
+        "exclude_tokens": [],
+        "slot_tokens": ["尺码表"],
+        "default_type": 14,
+        "label": "尺码表",
+        "preferred_engine": "local_parametric",
+        "required_fields": ["尺码", "身体维度参数", "单位(cm/斤/码)", "至少2行数据"]
+      },
       "certificate": {
         "audit_tokens": ["3C", "3c", "CCC", "强制性产品认证", "质量认证"],
         "exclude_tokens": [],
@@ -171,7 +191,7 @@
     "require_uploaded_image_url": true,
     "visual_validation_accepted_statuses": ["accepted"],
     "barcode_accepted_statuses": ["exact", "not_checked"],
-    "barcode_guard_picture_types": [3, 4, 5, 6, 7, 8, 10, 13, 15],
+    "barcode_guard_picture_types": [3, 4, 5, 6, 7, 8, 10, 13, 14, 15],
     "barcode_fallback_requires_explicit_flag": true
   },
   "authentic_evidence": {
@@ -190,6 +210,7 @@
       {"kind": "back_label", "picture_types": [8], "title_tokens": ["背签"]},
       {"kind": "ingredients", "picture_types": [5], "title_tokens": ["配料", "营养成分"]},
       {"kind": "size", "picture_types": [13], "title_tokens": ["尺寸", "规格图"]},
+      {"kind": "size_chart", "picture_types": [14], "title_tokens": ["尺码表"]},
       {"kind": "certificate", "picture_types": [4], "title_tokens": ["3c", "强制性产品认证"]},
       {"kind": "report", "picture_types": [], "title_tokens": ["检测报告", "医护级"]},
       {"kind": "factory_label", "picture_types": [3], "title_tokens": ["包装标签", "背签", "厂名", "厂址"]}
@@ -245,6 +266,15 @@
         },
         "required_all": ["尺寸单位", "长宽高/尺寸"]
       },
+      "size_chart": {
+        "patterns": {
+          "尺码标识": "尺码|均码|身高|体重|(?<![a-z])(?:xxs|xs|s|m|l|xl|2xl|xxl|3xl|4xl)(?![a-z])|(?:2[5-9]|3[0-9]|4[0-6])码|(?:65|70|75|80|85|90|95)[a-f]",
+          "身体维度": "胸围|衣长|肩宽|袖长|腰围|臀围|裤长|裙长|大腿围|鞋码|脚长|掌宽|掌围|头围|腿围|罩杯|下胸围|上胸围|外径|肩带宽度",
+          "单位区间": "\\d{2,3}\\s*[-~—到/]\\s*\\d{2,3}|cm|厘米|斤|kg|码"
+        },
+        "required_all": ["尺码标识", "身体维度", "单位区间"],
+        "forbidden_regex": "ai\\s*生成|ai\\s*绘制|aigc|如何挑选|挑选攻略|选袜攻略|如何选\\s*d\\s*数|d\\s*数对照"
+      },
       "certificate": {
         "patterns": {
           "强制性认证证书": "中国国家强制性产品认证证书|强制性产品认证证书",
@@ -273,14 +303,15 @@
       "6": ["纺织品使用说明", "安全技术类别"],
       "7": ["吊牌", "洗唛"],
       "8": ["背签图", "背签", "卫生许可证", "主要原材料", "化妆品备案编码"],
-      "13": ["尺寸图", "尺寸"]
+      "13": ["尺寸图", "尺寸"],
+      "14": ["尺码表", "缺少尺码表", "尺码"]
     },
     "default_concurrency": 10,
     "minimum_concurrency": 1,
     "maximum_concurrency": 20
   },
   "writeback": {
-    "allowed_generated_picture_types": [3, 4, 5, 6, 7, 8, 10, 13, 15],
+    "allowed_generated_picture_types": [3, 4, 5, 6, 7, 8, 10, 13, 14, 15],
     "require_upload_receipt": true,
     "require_upload_receipt_url_match": true,
     "require_expected_old_urls_match_when_present": true,
@@ -295,6 +326,13 @@
         "audit_all_tokens": ["缺少尺寸图", "尺寸图"],
         "audit_any_tokens": [],
         "picture_desc": "展示商品实际尺寸，尺寸信息须清晰、准确且与所售商品一致。"
+      },
+      {
+        "picture_type": 14,
+        "exact_titles": ["尺码表"],
+        "audit_all_tokens": [],
+        "audit_any_tokens": [],
+        "picture_desc": "建议优先上传尺码表图片，同时支持单商品上传多张图片，建议包含以下信息：关键身体维度及对应尺码的相关数据，如S/M/L/XL等尺码及对应的胸围、衣长、腰围、臀围等信息；内容清晰可识别，无模糊、反光、水印、图片正向无杂乱；"
       },
       {
         "picture_type": 4,

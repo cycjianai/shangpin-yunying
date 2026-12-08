@@ -219,6 +219,7 @@ def main() -> int:
             ("处理当前渠道不可售全部商品并逐条看审核报错", "unavailable_one_pass"),
             ("对不可售表里的SPU进行信息填充", "unavailable_one_pass"),
             ("只处理这些SPU的配料营养图和背签图", "qualification_images_only"),
+            ("把这些缺少尺码表的商品生成尺码表并上传", "qualification_images_only"),
             ("直接用插件跑商品属性全平台填充并验收", "plugin_attribute_fill"),
             ("把原点搬品助手历史记录里失败的36个商品重新新增到主档", "copy_history_retry"),
         ):

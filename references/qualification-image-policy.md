@@ -20,7 +20,7 @@
 `writeback.allowed_generated_picture_types`，并按需要增加 `asset_builders` 与 `writeback.synthetic_missing_slots`。
 删除图型时执行相反操作。两个允许类型集合必须完全一致；构建器类型必须是其子集，否则策略加载即失败。
 
-生成允许类型集合包含 `[3, 4, 5, 6, 7, 8, 10, 13, 15]`，支持 3C认证证书 (4) 与医疗器械注册证/备案凭证 (10) 等全部证照类的正规模板图生成；证照图允许通过上游生图 API 生成，接口、key 与分类型提示词见 [`upstream-image-generation.md`](upstream-image-generation.md)。
+生成允许类型集合包含 `[3, 4, 5, 6, 7, 8, 10, 13, 14, 15]`，支持 3C认证证书 (4) 与医疗器械注册证/备案凭证 (10) 等全部证照类的正规模板图生成；其中 **`picture_type: 14`（尺码表）在 `generation.local_parametric_preferred` 中锁死为优先零成本本地参数化生成**（`scripts/local_size_chart_engine.py` + `scripts/platforms/qnh/apply_local_size_charts.mjs`，详见 [`local-size-chart-generation-v1.md`](local-size-chart-generation-v1.md)），禁止默认消耗付费外部生图额度；其余证照图允许通过上游生图 API 生成，接口、key 与分类型提示词见 [`upstream-image-generation.md`](upstream-image-generation.md)。
 仅 `generation.prohibited_legal_content` 命中的明确欺诈内容（伪造证书、假冒公章、虚假报告等）会被拦下；正常证照模板生图一律放行。
 同一生成 job 按 `(tenant_scope, spu_id, physical_category)` 业务键去重以避免重复付费；生成图按精确 `pictureType` 跨渠道双向强制复用挂载。
 

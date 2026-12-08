@@ -44,6 +44,8 @@ def main() -> int:
         ("淘宝闪购商品信息编辑并调整错放类目", "taobao_flash", "product_editing", "implemented"),
         ("牵牛花填充淘宝闪购渠道类目属性", "qnh", "channel_attributes_only", "implemented"),
         ("牵牛花排查H5guard 403", "qnh", "protected_request_maintenance", "runtime_guided"),
+        ("牵牛花门店缺少尺码表批量本地生成并回传", "qnh", "qualification_images_only", "implemented"),
+        ("美团闪购影响流量缺少尺码表生成并上传", "meituan", "unavailable_one_pass", "implemented"),
     ]
     for request, platform, task, status in cases:
         payload = run("--request-text", request, "--intent", "execution")
@@ -128,7 +130,13 @@ def main() -> int:
     assert tb_url_attr["capability_status"] == "implemented"
     assert tb_url_attr["intent"] == "execution"
     assert run("--request-text", "淘宝闪购商品体检下架风险全部优化掉")["intent"] == "execution"
-    print(json.dumps({"passed": True, "cases": len(cases) + 17}, ensure_ascii=False))
+    qnh_size = run("--request-text", "牵牛花门店缺少尺码表批量本地生成并回传", "--intent", "execution")
+    assert "references/local-size-chart-generation-v1.md" in qnh_size["load_order"]
+    qnh_size_impact = run("--request-text", "牵牛花门店把影响流量里缺少尺码表的商品统计并补齐", "--intent", "execution")
+    assert "references/local-size-chart-generation-v1.md" in qnh_size_impact["load_order"]
+    mt_size = run("--request-text", "美团闪购影响流量缺少尺码表生成并上传", "--intent", "execution")
+    assert "references/local-size-chart-generation-v1.md" in mt_size["load_order"]
+    print(json.dumps({"passed": True, "cases": len(cases) + 20}, ensure_ascii=False))
     return 0
 
 

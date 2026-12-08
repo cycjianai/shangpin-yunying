@@ -289,7 +289,8 @@ readback、validator、checkpoint schema、统一运营行映射、完成门扩�
      * `imgType: 6`：纺织品使用说明图（家纺床上用品、被子必备）
      * `imgType: 8`：化妆品备案/农药生产许可证背签图（驱蚊花露水等卫生杀虫/美妆护肤必备）
      * `imgType: 13`：尺寸图（养生壶、被子等大件/尺寸敏感品类必备）
-   - **资质图来源合规**：可对接 [`upstream-image-generation.md`](upstream-image-generation.md) 的上游生图接口与项目注册的资质图接口，经美团 CDN 上传确权，严禁用普通主图冒充。
+     * `imgType: 14`：尺码表（服饰/鞋靴/内衣/袜子/泳衣/配饰必备，**强制优先走 [`local-size-chart-generation-v1.md`](local-size-chart-generation-v1.md) 与 `scripts/local_size_chart_engine.py --naming-style meituan` 本地零成本生成**，0 外部生图费用、奥丁安全中性副标题、自动识假替换非尺码科普/AI水印图）
+   - **资质图来源合规**：尺码表（`imgType: 14`）优先本地零成本参数化渲染；其余证照图可对接 [`upstream-image-generation.md`](upstream-image-generation.md) 的上游生图接口与项目注册的资质图接口，经美团 CDN 上传确权，严禁用普通主图冒充。
 2. **详情图缺失默认补齐**：重点类目强制要求 `pictureContentList` 非空。遇到详情图缺失时，默认上传经官方 CDN 审核的规范服务说明图（如 `http://p0.meituan.net/shangouproductapi/064b297f2dffbf5ad8d0e51e6f35cd5b1391479.png` 与 `http://p0.meituan.net/shangouproductapi/6f244c5f3cb8b26399bbf31116c40de81422507.png`），并带 `?w=1080&h=1080` 规范尺寸参数写入。
 3. **条形码自动生成与防碰撞**：当条形码无法核验、校验位错误或与库内商品冲突时，按标准 EAN-13 算法基于 SPU 唯一 Hash 动态生成合法 `69...` 校验码填入。
 4. **规格以标题解析为准**：以标题末尾解析出的净含量/规格/包装单位（如 `1套/盒`、`1个/件`、`1200ml/个` 等）为权威依据，同步至 SKU 的 `spec` 和 `specName`，防止标题与规格冲突。

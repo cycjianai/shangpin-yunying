@@ -2,6 +2,11 @@
 
 This repository contains multiplatform product operations, governance pipelines, and platform contracts for Meituan, Qianniuhua, Taobao Shanggou (E_BAI), JD, and MiniCheng (mini橙).
 
+## 🔴 全平台属性填充最高致命红线（严禁无效更新反致平台二次拦截报错）
+
+- **3C 证书资质图商品非必填厂家/信用代码绝对禁填**：凡商品资质图包含 **3C 证书**（含 3C 证书特殊图槽位或类目含 3C 认证属性），其渠道类目属性中的 **生产者（制造商）统一社会信用代码** 与 **生产厂家名称 / 生产者名称 / 生产企业** **只要不是必填（`isRequired !== 1`），绝对禁止填写**（不采纳推荐、不跨渠道继承、严禁填占位信用代码或拼凑厂名）！强行填这类非必填项不仅毫无收益，反而会触发平台 3C 一致性审查，把原本正常未报错的商品直接打成质量审核驳回甚至宽限期下架，危害极大。
+- **任何商品的非必填统一社会信用代码一律严禁填充占位码**；仅必填项（`isRequired === 1`）和商品写前原有真值正常保留。
+
 ---
 
 ## 🚨 MiniCheng (mini橙) Top Ironclad Rules (必须无条件遵守)

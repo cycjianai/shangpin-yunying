@@ -234,6 +234,46 @@ def product_kind(title: str) -> str:
     return "日用商品"
 
 
+def has_3c_cert_qualification(detail: dict) -> bool:
+    if not isinstance(detail, dict):
+        return False
+    specs = list(detail.get("mtSpecialPictureList") or []) + list(detail.get("elmSpecialPictureList") or [])
+    for item in specs:
+        if not isinstance(item, dict) or item.get("deleted"):
+            continue
+        title = str(item.get("pictureTitle") or "")
+        desc = str(item.get("pictureDesc") or "")
+        if item.get("pictureType") == 4 or re.search(r"(?:3C|CCC|强制性产品认证)", title, re.I) or re.search(r"(?:3C证书|3C认证证书|强制性产品认证证书)", desc, re.I):
+            return True
+    for item in detail.get("otherQualificationInfo") or []:
+        if isinstance(item, dict) and not item.get("deleted"):
+            text = f"{item.get('qualificationName') or ''} {item.get('title') or ''} {item.get('desc') or ''}"
+            if re.search(r"(?:3C|CCC|强制性产品认证)", text, re.I):
+                return True
+    for ch in detail.get("spuChannelInfoList") or []:
+        for attr in ch.get("categoryProperties") or []:
+            if re.search(r"(?:3C认证证书编号|3C证书编号|CCC证书编号|强制性产品认证证书编号|3C强制认证|CCC强制性认证)", str(attr.get("attrName") or "")):
+                return True
+    return False
+
+
+def should_skip_for_3c_consistency_guard(attr: dict, detail: dict | bool) -> bool:
+    if not isinstance(attr, dict):
+        return False
+    is_req = attr.get("isRequired") == 1 or attr.get("required") in (1, True)
+    if is_req:
+        return False
+    name = str(attr.get("attrName") or "").strip()
+    if not name or re.search(r"许可证|地址|厂址|电话|联系方式|标准|编号|证书", name):
+        return False
+    if re.search(r"统一社会信用代码|社会信用代码|信用代码", name):
+        return True
+    has_3c = detail if isinstance(detail, bool) else has_3c_cert_qualification(detail)
+    if not has_3c:
+        return False
+    return bool(re.search(r"生产厂家名称|生产者[（(]制造商[）)]名称|生产者名称|生产企业名称|制造商名称|厂家名称", name) or name == "生产企业")
+
+
 def text_default(attr_name: str, title: str, max_length: int) -> str:
     value = "通用"
     if "包装规格" in attr_name or attr_name in {"规格尺寸", "尺寸", "尺寸（mm）", "商品尺寸（长x宽x高mm）"}:
@@ -402,11 +442,14 @@ def main() -> None:
             "remote_brand_channel_fields": [],
             "tenant_snapshot_brand_channel_fields": [],
         }
+        has_3c = has_3c_cert_qualification(detail)
         for channel_index, channel in enumerate(channels):
             channel_id = int(channel.get("channelId") or 0)
             for attr in channel.get("categoryProperties") or []:
                 current_values = display_values(attr)
                 if current_values and contract_valid(attr):
+                    continue
+                if not current_values and should_skip_for_3c_consistency_guard(attr, has_3c):
                     continue
                 attr_id = str(attr.get("attrId") or "")
                 attr_name = str(attr.get("attrName") or "")

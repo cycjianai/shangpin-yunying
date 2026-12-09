@@ -1,6 +1,6 @@
 # 多平台商品运营自动化 Skill (multiplatform-product-operations)
 
-[![Skill Version](https://img.shields.io/badge/version-1.8.2-blue.svg)](VERSION)
+[![Skill Version](https://img.shields.io/badge/version-1.8.3-blue.svg)](VERSION)
 [![Platform Coverage](https://img.shields.io/badge/platforms-美团%20%7C%20牵牛花%20%7C%20翱象%20%7C%20淘宝闪购%20%7C%20mini橙%20%7C%20饿了么-green.svg)](#一全景平台矩阵与能力分布)
 [![Architecture](https://img.shields.io/badge/architecture-三级按需加载-orange.svg)](#二三级按需加载架构)
 

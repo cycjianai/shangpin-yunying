@@ -155,4 +155,20 @@ const non3cLic = resNon3c.ch200.categoryProperties.find(p => p.attrName === '生
 assert.ok(non3cMfr.customValue[0].attrValue.includes('商品生产企业'));
 assert.equal(non3cLic.customValue[0].attrValue, '不适用');
 
+// 5. Fallback detection when specialPictureList is omitted (e.g., list payload) but 3C attribute exists
+const detailWithoutPicList = structuredClone(detailWithUploaded3c);
+delete detailWithoutPicList.mtSpecialPictureList;
+assert.equal(has3cCertQualification(detailWithoutPicList), true);
+const resNoPicList = processSpuRecord({ spuId: 'TEST_3C_NO_PIC_LIST', detail: detailWithoutPicList, rec100, rec200: [] });
+const mtPropsNoPic = new Map(resNoPicList.ch100.categoryProperties.map(p => [p.attrName, p]));
+const elmPropsNoPic = new Map(resNoPicList.ch200.categoryProperties.map(p => [p.attrName, p]));
+assert.equal(isPropEmpty(mtPropsNoPic.get('生产厂家名称')), true);
+assert.equal(isPropEmpty(mtPropsNoPic.get('生产者（制造商）的统一社会信用代码')), true);
+assert.equal(isPropEmpty(elmPropsNoPic.get('生产企业')), true);
+
+// 6. Unconditional non-required credit-code block even when fillProperty is called WITHOUT detail/context
+const standaloneNonReqCredit = makeProp('99', '生产者（制造商）的统一社会信用代码', 2, '', { characterType: '1,2,3' });
+assert.equal(shouldSkipFor3cConsistencyGuard(standaloneNonReqCredit, null), true);
+assert.equal(fillProperty(standaloneNonReqCredit, '任意普通商品'), null);
+
 console.log('test_qnh_3c_consistency_guard.mjs: ALL PASSED');

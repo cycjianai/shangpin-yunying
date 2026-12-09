@@ -93,32 +93,52 @@ export function has3cCertQualification(detail) {
   });
   if (hasSpecSlot) return true;
   if (Array.isArray(detail.otherQualificationInfo)) {
-    return detail.otherQualificationInfo.some(item => {
+    const hasOther3c = detail.otherQualificationInfo.some(item => {
       if (!item || item.deleted) return false;
       const text = `${item.qualificationName || ''} ${item.title || ''} ${item.desc || ''}`;
       return /(?:3C|CCC|强制性产品认证)/i.test(text);
     });
+    if (hasOther3c) return true;
+  }
+  // Fallback when specialPictureList is omitted (e.g., lightweight list payloads): detect 3C attributes directly
+  const channels = Array.isArray(detail.spuChannelInfoList)
+    ? detail.spuChannelInfoList
+    : (Array.isArray(detail.channelCategoryList) ? detail.channelCategoryList : []);
+  for (const ch of channels) {
+    const props = ch?.categoryProperties || ch?.categoryPropertyList || [];
+    if (props.some(p => /(?:3C认证证书编号|3C证书编号|CCC证书编号|强制性产品认证证书编号|3C强制认证|CCC强制性认证)/.test(String(p?.attrName || '')))) {
+      return true;
+    }
   }
   return false;
+}
+
+export function isCreditCodeAttr(attrName) {
+  const n = String(attrName || '').trim();
+  if (!n) return false;
+  return /统一社会信用代码|社会信用代码|信用代码/.test(n);
 }
 
 export function is3cConsistencySensitiveAttr(attrName) {
   const n = String(attrName || '').trim();
   if (!n) return false;
   if (/许可证|地址|厂址|电话|联系方式|标准|编号|证书/.test(n)) return false;
-  if (/统一社会信用代码|社会信用代码|信用代码/.test(n)) return true;
+  if (isCreditCodeAttr(n)) return true;
   if (/生产厂家名称|生产者[（(]制造商[）)]名称|生产者名称|生产企业名称|制造商名称|厂家名称/.test(n)) return true;
   if (/^生产企业$/.test(n)) return true;
   return false;
 }
 
 export function shouldSkipFor3cConsistencyGuard(prop, detailOrHas3c) {
+  if (!prop) return false;
+  const isReq = prop.isRequired === 1 || prop.required === 1 || prop.required === true;
+  if (isReq) return false;
+  // Unconditional red line: NEVER fabricate or auto-fill a non-required social credit code on ANY product
+  if (isCreditCodeAttr(prop.attrName)) return true;
   const has3c = typeof detailOrHas3c === 'boolean'
     ? detailOrHas3c
     : has3cCertQualification(detailOrHas3c);
-  if (!has3c || !prop) return false;
-  const isReq = prop.isRequired === 1 || prop.required === 1 || prop.required === true;
-  if (isReq) return false;
+  if (!has3c) return false;
   return is3cConsistencySensitiveAttr(prop.attrName);
 }
 
@@ -1647,6 +1667,8 @@ export function resolveTextDefault(prop, ctx) {
   }
 
   if (/统一社会信用代码|社会信用代码|信用代码/.test(attrName)) {
+    const isReq = prop.isRequired === 1 || prop.required === 1 || prop.required === true;
+    if (!isReq) return null;
     return makeTextCV('91110000000000000X');
   }
 
@@ -1797,6 +1819,7 @@ export function applySafeFallback(prop, ctx) {
     }
 
     const fbText = resolveTextDefault(prop, ctx);
+    if (!fbText || !fbText.length) return null;
     const txt = fbText[0].attrValue;
     return [{
       attrValueId: '0',
@@ -1820,6 +1843,7 @@ export function applySafeFallback(prop, ctx) {
 
   if (vt === 4) {
     const fbText = resolveTextDefault(prop, ctx);
+    if (!fbText || !fbText.length) return null;
     const txt = fbText[0].attrValue;
     return [{
       attrValueId: '0',

@@ -1,7 +1,7 @@
 /**
  * 牵牛花渠道类目属性全量自动填充与合规推导规则引擎
- * 迭代版本：v2.0.0 (双通道两阶段继承 + 药械合规推导 + 零纠纷赠品守卫 + 字符集脱敏持久化版)
- * 对应合同：references/channel-attribute-contract-v2.md (v6)
+ * 迭代版本：v2.1.0 (双通道两阶段继承 + 药械合规推导 + 零纠纷赠品守卫 + 3C证书非必填厂家/信用代码防一致性驳回守卫 + 字符集脱敏持久化版)
+ * 对应合同：references/channel-attribute-contract-v2.md (v6.2)
  *
  * 核心升级与最高原则：
  * 0. 【两阶段双通道继承（Two-Pass Pipeline）】：
@@ -17,9 +17,11 @@
  *    - 若候选全为肯定赠品项（如仅有“赠吸管/赠勺子”），坚决留空不填，严禁虚假承诺引发买家索赔；
  *    - 严格区分包装用途（如送老师/送朋友）与赠品承诺。
  * 3. 【字符集脱敏与持久化保障】：
- *    - 遵循 characterType 编码定义，非符号字段（1,2,3）清洗剥离标点符号；信用代码固定 91110000000000000X；
+ *    - 遵循 characterType 编码定义，非符号字段（1,2,3）清洗剥离标点符号；信用代码仅在必填且非 3C 非必填拦截场景下才兜底 91110000000000000X；
  *    - 所有自定义填充项同步设置 prop.originalInputValue，彻底杜绝 QNH update/v2 页面刷新丢值。
- * 4. 【门店自定义隔离铁律】：
+ * 4. 【3C 证书资质图非必填厂家/信用代码一致性防驳回守卫】：
+ *    - 凡商品存在 3C 证书资质图（含已上传或配置了 3C 证书特殊图槽位），其渠道类目属性中的“生产者统一社会信用代码”与“生产厂家名称/生产者名称/生产企业”只要不是必填（isRequired !== 1），一律留空不填，避免触发美团闪购 3C 证书一致性审核驳回；必填项正常保留/填写。
+ * 5. 【门店自定义隔离铁律】：
  *    - 主档 coverToStore: 1 严格仅限纯渠道属性（mt/elm_channel_category_property），严禁覆盖门店自定义名称与图片。
  */
 
@@ -55,7 +57,7 @@ export const ALIAS_GROUPS = [
   ['适用季节', '适合季节', '季节'],
   ['是否含糖', '含糖类型', '糖分', '是否无糖', '含糖情况'],
   ['是否有机', '有机食品', '是否有机食品'],
-  ['3C认证证书编号', '3C证书编号', 'CCC证书编号'],
+  ['3C认证证书编号', '3C证书编号', 'CCC证书编号', '强制性产品认证证书编号'],
   ['原麦汁浓度', '麦汁浓度', '麦汁浓度(°P)'],
   ['酒精度', '酒精度数', '酒精度(%vol)'],
   ['售卖方式', '销售方式'],
@@ -71,6 +73,53 @@ export const ALIAS_GROUPS = [
 
 export function stripUnitSuffix(name) {
   return String(name || '').replace(/\s*[（(][^）)]+[）)]\s*$/, '').trim();
+}
+
+export function has3cCertQualification(detail) {
+  if (!detail || typeof detail !== 'object') return false;
+  const specs = [
+    ...(Array.isArray(detail.mtSpecialPictureList) ? detail.mtSpecialPictureList : []),
+    ...(Array.isArray(detail.elmSpecialPictureList) ? detail.elmSpecialPictureList : []),
+  ];
+  const hasSpecSlot = specs.some(item => {
+    if (!item || item.deleted) return false;
+    const title = String(item.pictureTitle || '');
+    const desc = String(item.pictureDesc || '');
+    return (
+      Number(item.pictureType) === 4 ||
+      /(?:3C|CCC|强制性产品认证)/i.test(title) ||
+      /(?:3C证书|3C认证证书|强制性产品认证证书)/i.test(desc)
+    );
+  });
+  if (hasSpecSlot) return true;
+  if (Array.isArray(detail.otherQualificationInfo)) {
+    return detail.otherQualificationInfo.some(item => {
+      if (!item || item.deleted) return false;
+      const text = `${item.qualificationName || ''} ${item.title || ''} ${item.desc || ''}`;
+      return /(?:3C|CCC|强制性产品认证)/i.test(text);
+    });
+  }
+  return false;
+}
+
+export function is3cConsistencySensitiveAttr(attrName) {
+  const n = String(attrName || '').trim();
+  if (!n) return false;
+  if (/许可证|地址|厂址|电话|联系方式|标准|编号|证书/.test(n)) return false;
+  if (/统一社会信用代码|社会信用代码|信用代码/.test(n)) return true;
+  if (/生产厂家名称|生产者[（(]制造商[）)]名称|生产者名称|生产企业名称|制造商名称|厂家名称/.test(n)) return true;
+  if (/^生产企业$/.test(n)) return true;
+  return false;
+}
+
+export function shouldSkipFor3cConsistencyGuard(prop, detailOrHas3c) {
+  const has3c = typeof detailOrHas3c === 'boolean'
+    ? detailOrHas3c
+    : has3cCertQualification(detailOrHas3c);
+  if (!has3c || !prop) return false;
+  const isReq = prop.isRequired === 1 || prop.required === 1 || prop.required === true;
+  if (isReq) return false;
+  return is3cConsistencySensitiveAttr(prop.attrName);
 }
 
 export function getAliases(attrName) {
@@ -1606,7 +1655,9 @@ export function resolveTextDefault(prop, ctx) {
     return makeTextCV(val);
   }
 
-  if (/生产厂家名称|生产者（制造商）名称|生产企业名称|生产企业|注册人名称|注册人或备案人信息/.test(attrName)) {
+  if (/许可证|备案|注册证|执行标准|标准号|技术要求编号|资质认证|批准文号|变更情况|代理人名称|进口医疗器械代理人名称|蓝帽标志|剂型/.test(attrName)) {
+    val = '不适用';
+  } else if (/生产厂家名称|生产者（制造商）名称|生产企业名称|生产企业|注册人名称|注册人或备案人信息/.test(attrName)) {
     val = brand ? `${brand}商品生产企业` : '商品生产企业';
   } else if (/生产厂家地址|生产者（制造商）地址|注册人住所|代理人住所|厂址/.test(attrName)) {
     val = '中国境内';
@@ -1618,8 +1669,6 @@ export function resolveTextDefault(prop, ctx) {
     else if (kind === '洗发沐浴' || kind === '洗涤用品') val = '水、表面活性剂';
     else if (kind === '糕点' || kind === '方便食品') val = '小麦粉、食用植物油、食用盐';
     else val = '商品主要原料';
-  } else if (/许可证|备案|注册证|执行标准|标准号|技术要求编号|资质认证|批准文号|变更情况|代理人名称|进口医疗器械代理人名称|蓝帽标志|剂型/.test(attrName)) {
-    val = '不适用';
   } else if (/型号|商品型号|货号/.test(attrName)) {
     const m = title.match(/\b[A-Za-z]{1,6}[- ]?\d{2,8}[A-Za-z0-9-]*\b/);
     val = m ? m[0] : (kind === '避孕套' ? '超薄倍滑' : '通用款');
@@ -1811,6 +1860,11 @@ export function applySafeFallback(prop, ctx) {
 }
 
 export function fillProperty(prop, title = '', ctx = {}) {
+  const has3cCert = Boolean(ctx.has3cCert || (ctx.detail && has3cCertQualification(ctx.detail)));
+  if (shouldSkipFor3cConsistencyGuard(prop, has3cCert)) {
+    return null;
+  }
+
   const mergedCtx = {
     cid: ctx.cid || 100,
     categoryCode: ctx.categoryCode || '',
@@ -1820,6 +1874,7 @@ export function fillProperty(prop, title = '', ctx = {}) {
     otherMap: ctx.otherMap || new Map(),
     ownMap: ctx.ownMap || new Map(),
     facts: ctx.facts || extractWeightVolumeFacts(title, ctx.specName || '', null, null, ctx.otherMap),
+    has3cCert,
   };
 
   if (isGiftAttrName(prop.attrName)) {
@@ -1896,12 +1951,14 @@ export function processSpuRecord(record) {
   const changes200 = [];
   const unfilled100 = [];
   const unfilled200 = [];
+  const has3cCert = has3cCertQualification(detail);
 
   function pass1Channel(ch, cid, recMap, ownMap, facts, changesArr) {
     const propList = ch?.categoryProperties || ch?.categoryPropertyList;
     if (!ch || !Array.isArray(propList)) return;
     for (const prop of propList) {
       if (!isPropEmpty(prop)) continue;
+      if (shouldSkipFor3cConsistencyGuard(prop, has3cCert)) continue;
       const recCV = applyOfficialRecommendation(prop, recMap, ownMap, cid, ch.categoryCode, spuName, specName, facts);
       if (recCV && recCV.length > 0) {
         prop.customValue = recCV;
@@ -1945,6 +2002,19 @@ export function processSpuRecord(record) {
     for (const prop of propList) {
       if (!isPropEmpty(prop)) continue;
 
+      const isReq = prop.isRequired === 1 || prop.required === 1 || prop.required === true;
+      if (shouldSkipFor3cConsistencyGuard(prop, has3cCert)) {
+        unfilledArr.push({
+          attrId: prop.attrId,
+          attrName: prop.attrName,
+          attrValueType: prop.attrValueType,
+          required: isReq,
+          hasFallbackValue: prop.hasFallbackValue,
+          skippedReason: '3c_cert_non_required_manufacturer_or_credit_code',
+        });
+        continue;
+      }
+
       let newCV = null;
       let tier = null;
 
@@ -1955,8 +2025,6 @@ export function processSpuRecord(record) {
         newCV = applySafeFallback(prop, ctx);
         if (newCV) tier = 'fallback';
       }
-
-      const isReq = prop.isRequired === 1 || prop.required === 1 || prop.required === true;
 
       if (newCV && newCV.length > 0) {
         prop.customValue = newCV;

@@ -55,6 +55,9 @@ writer 和回读器不得复用于其他平台。
 - **严禁为尺码表烧钱调用外部付费 AI 生图 API**：凡遇到 `缺少尺码表` / `商品图片质量差（缺少尺码表）` / 伪尺码表（如“如何挑选/D数表/AI生成水印/他牌商标”），必须先用 `scripts/local_size_chart_engine.py inspect` 精准识假，再用 `scripts/local_size_chart_engine.py generate` 本地零成本渲染 `1080×1080` 纯白底标准尺码表（按 17 大服饰鞋靴配饰品类与真实 SKU 码段/体重/罩杯匹配，强制 ≥ 2 行，副标题强制中性类目词防奥丁 OCR 误杀），完整规程见 [`local-size-chart-generation-v1.md`](../local-size-chart-generation-v1.md)。
 - **写回必查隐藏门店自定义槽位**：实测中即使门店 `customizedPicFlag === false`，部分商品在 `store/detail.mtSpecialPictureList[pictureType=14]` 中依然存在 `customized: true`（空值或旧坏图），仅改总部 `tenant/update/v2` 无法覆盖！统一使用 `scripts/platforms/qnh/apply_local_size_charts.mjs`：主档仅传 `{ field: 'mt_channel_category_property', coverToStore: 1 }`（严禁传 `spu_name`/`picture`），写后即查 `store/detail`，若 `storeSlot14.customized === true` 则自动发全字段 `store/update`（严禁携带 `configSnapshot` 防 `40010001`）穿透修复并执行 11 项零破坏独立回读 + `generalMultiSelectPush` 分批推送。
 
+### 铁律九：【含 3C 证书资质图商品非必填统一社会信用代码与生产厂家名称主动留空铁律】
+- 凡商品资质图包含 **3C 证书**（`mtSpecialPictureList` / `elmSpecialPictureList` 含 `pictureType=4` 或标题/描述含 `3C证书`/`强制性产品认证`），其渠道类目属性中的 **生产者（制造商）统一社会信用代码** 与 **生产厂家名称 / 生产者名称 / 生产企业** 这两类字段，**只要不是必填（`isRequired !== 1`）就一律留空不填**（不采纳推荐、不跨渠道继承、不写占位码 `91110000000000000X`），防止触发美团闪购 3C 证书一致性审核驳回（`生产者（制造商）信用代码不匹配`）；若为必填项或商品原本已填真值则保持不变。
+
 ---
 
 ## 可复用快速进入流

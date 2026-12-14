@@ -1,20 +1,17 @@
 # 任务分支：不可售一次过治理
 
-先冻结原始目标集合、全部审核原文和用户要求治理的集合。每个 SPU 将普通字段、标题/SKU、主图、详情图、专项图和
-监管阻塞合并成唯一 one-pass 计划；字段物化、平台复审和退出目标集合分别统计。
+先冻结开工首帧的原始目标集合（无法售卖 + 影响流量）、全部审核原文和用户要求治理的固定批次。**默认仅优化开工首帧冻结的固定批次，不追赶运行期间新增掉入列表的商品；最终验收工作簿也仅输出开工首帧固定的那一批商品。**在进入手动编辑前，美团侧第 0 步先批量采纳「影响流量 → 推荐修改（`tabType: 1`）」官方一键使用推荐送分题；剩余每个 SPU 将普通字段、标题/SKU、主图、详情图、专项图、隐形质量扣分项和监管阻塞合并成唯一 one-pass 计划；字段物化、平台复审和退出目标集合分别统计。
 
 ## 平台叶子
 
 - 牵牛花：读取 [541 合同](../run-contract-541.md)、[错误路由](../error-playbook.md) 和
   [字段安全](../field-safety.md)；出现历史槽位/物化反例时才加读 `thread-928-empirical-contract.md`。
   - **牵牛花不可售治理六大铁律**：① **门店自定义隔离（严禁强制改为跟随总部）**：存在门店自定义（`customizedNameFlag: true` / `customizedPicFlag: true`）的门店必须按门店粒度调 `/qnh-gw3/api/product/store/update` 独立维护其自定义名称、主图与分类，严禁传 `customizedNameFlag: false` / `customizedPicUrlListFlag: false`，严禁在主档发送 `spu_name` / `picture` 的 `coverToStore: 1` 级联覆盖自定义门店；② **图片原值保护**：永久禁用 `6f244c5f...` / `064b297f...` 等通用占位图与图库模糊搜图替换原主图；③ **禁止跨品类篡改**：严禁将缺资质商品改成“便当盒/保温杯”类目或“海尔”品牌；④ **非调价任务价格零触碰**（`storePrice` / `unifiedOnlinePrice` / `sellingPrice` 100% 原值保留）；⑤ **上下架与渠道发布状态保护**（禁止下架 `2` 改上架 `1`，禁止删除渠道 `-1`）；⑥ **写前强制落盘主档与全门店 `store/detail` 快照**。
-- 美团：读取 [美团直连不可售模块](../platform-meituan.md)。它使用美团官方运行时和完整表单，不能借用 QNH writer；严格遵循 40 大实战治理规则（审核页 `&oldVersion=true` 路由锁定、视图模型 `normalAttributesValueMap` 四段编译、前端 Walle `g0` 实时质检、分品类权威 3C 三码合一、类目品牌库 `attrValueSug` 动态检索、`ie.A_` 锁定类目迁移与 `ignoreSuggestCategory` 软拦截豁免、`effectType=5` 无法售卖与 `effectType=2` 影响流量双队列联合扫描、非必填 `required: false` 点名属性靶向修复与“其他”选项纠偏、动态 `valueType: 10` 结构化组装、按需 69 码修复及 `req(36515).jt` 资质图上传）。
+- 美团：读取 [美团直连不可售模块](../platform-meituan.md)。它使用美团官方运行时和完整表单，不能借用 QNH writer；严格遵循 46 大实战治理规则（开工首帧冻结范围与交付锁死、第 0 步 `tabType: 1` + `req(88988).submitAutoFix` 批量一键使用推荐秒变优质、全品类零成本本地出图引擎优先+极少数强质感二审退回项分级兜底、审核页 `&oldVersion=true` 路由锁定、视图模型 `normalAttributesValueMap` 四段编译、空模板 `ie.iE` 自动补齐与迁移必回填品牌、`attrValueSug` 的 `categoryAttrValueVos` 精确解析、规则 35 严格作用域防误伤非赠品属性、`valueType: 9` 保质期 JSON 化、Walle 空明细扣分项合并识别、叶子类目检索 `req(27177).Gv` + `lockStatus === 0` 兜底及按需 69 码修复）。
 - 翱象（“不符合渠道规则” `tabType: HAS_ERROR` / 铺品异常）：读取 [翱象渠道属性合同](../aoxiang-channel-contract-v1.md) 与 [翱象实战防坑指南](../platforms/aoxiang-playbook-and-pitfalls.md)，严格执行四道多规格防降级硬门禁与四级梯队 0 空白填充。
 - 饿了么、淘宝闪购直连：能力表为 `planned` 时零写入。
 
-用户说“完成 N 条”时，N 是最终 `verified_cleared` 配额，不是计划、提交、上传、保存或字段回读数。其中**尺码表缺口（`pictureType=14` / `缺少尺码表` / `商品图片质量差`）必须优先按 [`local-size-chart-generation-v1.md`](../local-size-chart-generation-v1.md) 走零成本本地识别与参数化生成回传（禁止默认调用付费外部生图 API）**；其余证照图缺口按
-[`upstream-image-generation.md`](../upstream-image-generation.md) 的上游生图链路补齐；仅平台侧经营资质/禁售类缺口进入
-`manual_evidence_required`。
+用户说“完成 N 条”时，N 是最终 `verified_cleared` 配额，不是计划、提交、上传、保存或字段回读数。其中**尺码表（`14`）及配料营养（`5`）/包装标签（`3`）/纺织洗唛（`6`）/普通背签（`8`）/医疗器械证（`10`）/尺寸图（`13`）/主图放大与补张等第一梯队缺口必须优先走 `scripts/local_size_chart_engine.py` + `scripts/local_qua_image_engine.py` 零成本本地渲染（0 外部费用）**；仅儿童小金盾等极少数二审明确退回的强质感证照缺口再按 [`upstream-image-generation.md`](../upstream-image-generation.md) 兜底走上游付费生图链路；仅平台侧经营资质/禁售类缺口进入 `manual_evidence_required`。
 
 ## 统一输出映射
 

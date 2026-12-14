@@ -524,9 +524,13 @@ readback、validator、checkpoint schema、统一运营行映射、完成门扩�
     - **“其他”兜底项纠偏**：当被点名属性（如 `商品类别 1200000210`）当前已选为“其他”，而审核仍报 `填写错误或未填写` 时（如“相思卷小豆条”、“手撕素肉”、“老管家 爆炸盐”），必须依据商品标题关键词在 `options` 中精确匹配具体细分选项（如 `豆条`、`素肉`、`爆炸盐`、`点心面`、`空顶帽`）替换“其他”；
     - **多维结构化属性（`valueType: 10`）动态 `valueFormat` 解析**：严禁硬编码 `unitCode: 606`。必须动态遍历 `vm.valueFormat`，自动识别单数值（`[type:4, type:5]`，如容量 `350mL`、支数 `12支`、数量 `10个`）与二维尺寸（`[type:4, type:3('*'), type:4, type:5]`，如桌布/垃圾袋尺寸 `180*180cm`），从 `type: 5` 的 `inputTypeSelect` 中精确选取合法 `{ unitCode, unitName }`；
     - **图文规格冲突净化与分路径异步消退窗口（防误重提铁律）**：针对 `图文不一致: 商品图片与商品名称规格不符`（副图或 `cpvGuidePicMap` 混入整箱/多联包图），保留首张正确主图 `e.pictureList = [e.pictureList[0]]` 并清理非必填冲突附图。保存提交后的消退周期严格区分两条路径：
-      1. **`effectType=5`（审核驳回）**：带 `needAudit: true` 提交成功后秒级转入 `effectType=7`（审核中），驳回队列立即清零；
-      2. **`effectType=2`（影响流量）**：首页“影响流量”卡片统计的是**当前线上已生效版本**的 Walle 缓存分。纯文本/免审微调可在数分钟内消退；但**凡涉及补传资质图（3C/背签/配料表/包装标签）、修改品牌或迁移类目触发复审（`bizAuditStatus: 6, odinAuditStatus: 2`）的商品，在 `effectType=7` 审核通过及 Odin 后台批次重算前（通常需 15 分钟 ~ 数小时，夜间提审常至次日完成重算），仍会暂时保留在 `effectType=2` 列表中**！
-      3. **正确验收判据与禁调 `submitAutoFix` 红线**：只要同时满足 ① `ie.vP` 独立回读确认新字段/CPV 已物化、② `walle.g0(e)` 前端质检 0 报错、③ `fetchList({ effectType: 7 })` 确认该 SPU 已进入审核中队列（`odinAuditStatus: 2`），即刻判定为 `materialized_waiting_review`，**严禁因 60 秒轮询卡片数字未变而误判失败重复提交，也严禁对已手动提审商品再调官方一键修复 `submitAutoFix`（必抛 `SERVER_BIZ_ERROR`）**。
+      1. **`effectType=5`（审核驳回）双轨清退节奏**：
+         - **合规类驳回**（`bizAuditStatus === 2`，如缺背签图、小金盾、医疗器械证等）：带 `needAudit: true` 提交后 **2～10 分钟内即转入 `effectType=7`（审核中）**，迅速移出无法售卖队列；
+         - **限时整改/质量驳回**（`bizAuditStatus === 7 / 3`，如缺尺码表、缺详情图、主图不符、3C 格式错等）：即便在美团新版编辑页 `detail-v2/editNew` 人工点击「保存商品」（`uniSaveOrUpdate`），平台也会提示「已提交审核，预计 2 小时内完成」，**前 45～60 分钟仍会保留原列表显示，满 50～120 分钟后由平台异步复核队列成批清退**；严禁因此误判失败反复提交打断排队；
+      2. **`effectType=2`（影响流量）**：首页“影响流量”卡片统计的是**当前线上已生效版本**的 Walle 缓存分。其中**带有平台「使用推荐」的商品（`tabType: 1`）走规则 42 批量一键采纳可秒级直达优质商品**；手动改图/改品牌/迁类目触发复审的商品需待 `effectType=7` 审完及后台重算（约 15 分钟～2 小时）后消退；
+      3. **正确验收判据与区分新旧 `submitAutoFix` 接口**：
+         - 只要满足 ① `ie.vP` 独立回读确认新字段/CPV 已物化且价格/库存/多规格/首图无损、② `ie.sI` 预校验 0 报错，即判定物化成功；
+         - 严禁调用已废弃的旧接口 `req(69282).submitAutoFix`（`/sg/product/pc/walle/w/autoFix`，必返 HTML 报错并抛 `SERVER_BIZ_ERROR`），也严禁对当前已在 `effectType=7`（审核中）的商品重复调用一键修复；合法的「使用推荐」批量一键优化必须按 **规则 42** 走现网正式接口 `req(88988).submitAutoFix`（`/reuse/sc/product/retail/walle/w/autoFix`）。
 
 
   * **规则 41（非食品电器类功能性小家电全量治理范式 — Functional Small Appliance Universal Governance Template）**：
@@ -536,6 +540,32 @@ readback、validator、checkpoint schema、统一运营行映射、完成门扩�
       3. **【电气参数全量填齐】**：依据商品工作原理推导注入：额定功率(W)（超声波类 `5~15W`、电热类 `800~2000W`、USB风扇 `3~8W`、电蚊拍 `5W`、灭蚊灯 `5~10W`、加湿器 `20~30W`）、额定电压(V)（插墙型 `220`、USB型 `5`、车载型 `12`）、供电方式（`插电供电/USB供电/充电式/电池供电`，与标题强对齐）、电源线长(m)（插电型 `1.2m`、USB型 `0.5m`，valueType:10, unitCode:702）、能效等级（小功率电器选 `无/无能效等级`）；
       4. **【品牌推导与标题对齐】**：标题首词若为已备案品牌直接绑定；无备案则品牌设为“通用”(valueId:2436552)并同步修改标题前缀；“智能/多功能/万能”等易触发「过度描述」驳回词降级为“家用/实用/便携”；
       5. **【资质图三件套首轮必齐（防二轮连带暴露）】**：小家电与数码充电线材在仅修改品牌/标题后，二轮 Walle 极易连带报出 `缺少包装标签图`；因此首轮 One-Pass 必须一次性检查并挂齐 Type 4（3C 证书）、**Type 3（包装标签图：清晰包含厂名/生产企业、厂址/对应地址及规格型号参数）**、Type 13（尺寸图：含长宽高指示线与厘米数值）。
+
+  * **规则 42（第 0 步：优先批量点击「影响流量 → 推荐修改」官方使用推荐送分题 — Step 0 Batch Use-Recommendation）**：
+    - **开工第一步必抢送分题**：在进入常规详情编辑保存流程之前，**必须第一时间先扫描「影响流量（`effectType: 2`）→ 平台推荐修改（`tabType: 1`）」队列**，把后台明确给出官方推荐修改方案的商品直接批量一键采纳，秒级清空并直接变为「优质商品」（`autoFixType === 2` 一次即变优质，`autoFixType === 1` 先清空可自动优化项、大幅减少后续人工/脚本编辑量）：
+      1. **查询必须显式带 `tabType: 1`**：调 `req(69282).fetchProductStatistics({ effectType: 2 })` 可直接拿到 `tabCountList: [{ tabType: 1, count }, { tabType: 2, count }]`；分页拉取推荐队列必须传 **`req(69282).fetchList({ effectType: 2, tabType: 1, needAudit: true, pageNum, pageSize: 20, searchWord: '' })`**（不传 `tabType: 1` 时所有行 `autoFixType` 恒返 `0`，会完全漏掉推荐修改清单！）；
+      2. **执行必须走现网正式批量推荐接口 `req(88988).submitAutoFix`**：在 `#hashframe`（`webpackChunkmrn_product_pc`）中调用 **`req(88988).submitAutoFix({ spuIds: chunk, activityId: 0 })`**（实际请求 `POST /reuse/sc/product/retail/walle/w/autoFix`，附带 `M-Context: 商品管家` 且自动将 `spuIds` 逗号拼接），每批 15 个，现网实测 43/43 全部 0 报错秒过；**严禁误调已废弃的 `req(69282).submitAutoFix`（`/sg/product/pc/walle/w/autoFix` 会返回 HTML 失败页并抛 `SERVER_BIZ_ERROR`）**；
+      3. **三道安全门禁**：标准脚本见 `scripts/platforms/meituan/unavailable_one_pass/batch_use_recommendation.mjs`——执行前必须过滤：① 仅限开工首帧冻结集合内商品（遵守规则 46）；② 跳过当前已在 `effectType=7`（审核中）的商品；③ 检查 `walleProblemItemDetail.recommendItems`，凡推荐写入肯定赠品/礼袋/礼盒承诺的（违反规则 35）一律跳过。
+
+  * **规则 43（全品类本地零成本资质图引擎优先 + 仅极少数二审退回项兜底付费生图 — Zero-Cost Local Qualification Image Engine & Tiered Fallback）**：
+    - 除 `scripts/local_size_chart_engine.py`（`imgType=14` 尺码表，现网终审实测通过率 **99.6%**）外，本 Skill 现已内置全品类零成本本地参数化渲染引擎 **`scripts/local_qua_image_engine.py`**（0 外部 API 费用，千张图十秒级生成，配 SHA-256 去重上传缓存）：
+      - **第一梯队（永久默认本地零成本优先）**：`imgType=14` 尺码表（99.6%）、`imgType=5` 配料&营养成分图（100%）、`imgType=13` 嵌入原主图尺寸标注图（100%）、`imgType=6` 纺织品洗唛（100%）、`imgType=10` 医疗器械注册证（100%）、`imgType=3` 包装标签图（92.9%）、`imgType=8` 普通化妆品/农药背签（~95%）、主图放大留白 `main_pad`（100%）与主图补张 `main_supp`（100%）；
+      - **第二梯队（本地零成本首轮优先 ➔ 仅对平台二审明确退回的强质感个体兜底付费上游生图）**：儿童化妆品「小金盾」实物包装图、以及极少数被平台二审明确退回的 `imgType=4` 3C 证书或实拍背签。通过此分级策略可将外部生图费用降低 **95%+**，同时最大化「单位时间变优质商品」的吞吐率。
+
+  * **规则 44（品牌联想 `categoryAttrValueVos` 精确解析、空模板/迁类目强制回填品牌、`valueType: 9` 保质期 JSON 化与叶子类目检索兜底）**：
+    - **品牌接口字段与无空格词提取**：`/reuse/sc/product/shangou/r/attrValueSug` 的候选数组字段为 **`res.categoryAttrValueVos`**（严禁只读 `list/data/attrValues` 导致品牌零写入！），写回时需同步解析 `valueIdPath`/`valuePath`；提取品牌候选词时除空格分隔与 `【...】` 外，必须支持无空格前导英文词及 4/3/2 字中文品牌前缀（如“香其酱东北特产”“名创优品一次性”“清风手帕纸”）；
+    - **空属性模板自动补齐与类目迁移必回填品牌**：酒水/饮料/标品从 `ie.vP` 返回的 `normalAttributesValueMap` 常为空对象，必须调用现网类目模板接口 **`ie.iE(Number(e.categoryId))`**（兼容 `ie.A_`）配合 `Z.Wq(...)` 重建属性模板；**凡触发空模板重建或类目迁移时，无论新模板中 `品牌` 的 `required` 是否为 `true`，都必须保存原品牌并在重建后强制调用 `attrValueSug` 回填合法品牌**，防止大批商品落入「影响流量：品牌缺失」；
+    - **`valueType: 9 / render.type: 6` 保质期复合格式铁律**：打包模块 `r(86925).T` 对此类保质期字段直接对 `option.name || option.value` 执行 `JSON.parse`，因此必须将 **`option.name` 与 `option.value` 均设为 `JSON.stringify({ unitCode, unitName, value })`**（如 `{"unitCode":100,"unitName":"天","value":"360"}`），严禁传裸字符串 `"360天"` 导致预校验解析失败；
+    - **叶子类目精准检索兜底**：当 `req(44768).xM`（`/shangou/category/r/suggestCategoryByName`）返回空路径时，调用 **`req(27177).Gv(keyword)`**（`/retail/r/searchCategoryByName`）拉取 `leafCategoryList`，严格过滤 **`lockStatus === 0`**（排除门店未开通权限的锁定类目）后精准迁入正确叶子类目。
+
+  * **规则 45（规则 35 零赠品严格作用域红线 + 禁用“其他”兜底 + 合并识别 Walle 空明细扣分项）**：
+    - **规则 35 严格作用域红线（严禁误伤正常属性）**：零赠品否定/留白逻辑**只能**在属性名称本身明确属于赠品/礼赠类（`isStrictGiftAttr(attrName)`，见 `v19_guards.mjs`）时触发；**绝对禁止**把选项文本匹配（如含“是/有/带/配”）套用到非赠品属性上，否则会把「商品类别（吊带）」「款式」「适用餐具材质」「3C 强制认证」「原装」「生产企业名称」等正常属性误清空或改错，反而制造新的「影响流量」扣分；
+    - **被点名材质/品类/口味禁用“其他”兜底**：对卫生巾/安心裤等被点名 `材质填写错误` 的商品，优先精准选 `棉柔 / 纯棉 / 蚕丝/桑蚕丝 / 干爽网面 / 无纺布`，严禁兜底选「其他」；洗洁精 `适用餐具材质` 选 `通用`；饮料 `口味` 优先匹配标题风味或 `原味`；
+    - **合并识别 Walle 空明细扣分项（`qualityScorePromptList: []`）**：部分「影响流量」商品在 `walleProblemItemDetail.problemItemDetails` 里只返回 `{ code, name, qualityScorePromptList: [] }`（如 `code=1` 商品名称不规范、`code=3` 商品类目错误、`code=5` 重量错误、`code=11/12` 必填属性为空/不准确、`code=13` 规格名称为空），解析器必须同时消费 `qualityScorePromptList` 与空明细 `code/name`（见 `v19_guards.mjs`），并在修复「无法售卖」时一并检查并清理同商品的隐形流量扣分项，力争一次提交直达「优质商品」。
+
+  * **规则 46（开工首帧冻结范围与最终表格交付红线 — Frozen Initial Cohort Scope & Export Contract）**：
+    - **只治理开工首帧固定的目标批次，不追赶运行期间新增商品**：任务启动第 1 步冻结的「无法售卖（`effectType=1+5+6`）+ 影响流量（`effectType=2`）」唯一 SPU 集合即为本次任务的唯一治理范围；运行过程中因门店历史「审核中」队列出结果或商家新上架而**后续新增掉入列表的商品，默认不纳入本次治理，也不自动扩大修复范围**（除非用户明确指令追加处理）；
+    - **最终验收表格严格锁定首帧固定批次**：无论中途经历了多少轮自愈、复审或全店复扫，最终输出的验收工作簿/Excel 表格**必须严格只包含开工首帧冻结的那一批商品**（通过 `filterToInitialCohort` 强约束），清晰列出该固定批次从开工到最终复扫的完整转化结果（已变优质 / 审核中 / 申诉状态 / 经营范围红线 / 剩余尾数）。
 
 ### 12.1 高吞吐并发架构与纯内存执行规范
 

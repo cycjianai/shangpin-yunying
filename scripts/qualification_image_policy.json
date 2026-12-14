@@ -1,6 +1,6 @@
 {
   "schema": "qnh-qualification-image-policy-v1",
-  "policy_version": "1.1.0",
+  "policy_version": "1.2.0",
   "scope": {
     "platform": "qnh",
     "task_mode": "qualification_images_only",
@@ -47,7 +47,10 @@
     "allowed_picture_types": [3, 4, 5, 6, 7, 8, 10, 13, 14, 15],
     "local_parametric_preferred": {
       "picture_types": [14],
+      "tier1_zero_cost_local_types": [3, 5, 6, 8, 10, 13, 14],
+      "tier2_local_first_paid_fallback_types": [4, "8:child_cosmetic_golden_shield"],
       "engine_script": "scripts/local_size_chart_engine.py",
+      "local_qua_engine_script": "scripts/local_qua_image_engine.py",
       "qnh_apply_script": "scripts/platforms/qnh/apply_local_size_charts.mjs",
       "external_api_cost": 0,
       "forbid_paid_upstream_api_by_default": true,

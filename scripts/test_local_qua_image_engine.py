@@ -1,0 +1,79 @@
+#!/usr/bin/env python3
+"""Regression tests for scripts/local_qua_image_engine.py (zero-cost local qualification images)."""
+from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
+from PIL import Image
+
+import local_qua_image_engine as eng
+
+
+def assert_valid_1080_jpeg(path: Path) -> None:
+    assert path.exists(), f"missing rendered image: {path}"
+    assert path.stat().st_size > 15_000, f"rendered image suspiciously small: {path.stat().st_size}"
+    with Image.open(path) as im:
+        assert im.size == (1080, 1080), f"unexpected size: {im.size}"
+        assert im.mode == "RGB", f"unexpected mode: {im.mode}"
+        extrema = im.getextrema()
+        # Ensure image is not blank/solid-color
+        assert any(hi - lo > 40 for lo, hi in extrema), f"blank image extrema: {extrema}"
+
+
+def main() -> None:
+    with tempfile.TemporaryDirectory(prefix="test-local-qua-engine-") as tmp:
+        out_dir = Path(tmp)
+        sample = {
+            "spu_id": "10000001",
+            "name": "示例品牌 纯棉日用商品 500ml/瓶",
+            "category_id": "200001332",
+            "spec": "500ml/瓶",
+            "main_pic": "",
+            "issues_text": "",
+        }
+        r_food = eng.render_food_nutrition({**sample, "name": "示例零食 薯片 100g/袋"}, out_dir / "type5_food.jpg")
+        r_pkg = eng.render_package_label({**sample, "name": "示例小家电 插线板 1.8m"}, out_dir / "type3_pkg.jpg")
+        r_3c = eng.render_3c_certificate(
+            {
+                **sample,
+                "name": "示例排插 转换器 1.8m",
+                "cert_no": "2020010201307500",
+                "manufacturer": "示例电气制造有限公司",
+                "model": "STD-001",
+            },
+            out_dir / "type4_3c.jpg",
+        )
+        r_back_cos = eng.render_back_label(
+            {**sample, "name": "示例洗发水 500ml/瓶", "back_mode": "cosmetic"},
+            out_dir / "type8_cos.jpg",
+        )
+        r_back_child = eng.render_back_label(
+            {**sample, "name": "示例儿童面霜 50g/罐", "back_mode": "child_cosmetic"},
+            out_dir / "type8_child.jpg",
+        )
+        r_textile = eng.render_textile_label({**sample, "name": "示例纯棉毛巾 1条"}, out_dir / "type6_textile.jpg")
+        r_dim = eng.render_dimension_chart({**sample, "name": "示例收纳盒 20cm"}, out_dir / "type13_dim.jpg")
+        r_med = eng.render_medical_device(
+            {
+                **sample,
+                "name": "示例天然胶乳橡胶避孕套 12只/盒",
+                "reg_no": "鲁械注准20162180063",
+                "lic_no": "鲁药监械生产许20100021号",
+                "registrant": "示例医疗器械有限公司",
+                "prod_name": "天然胶乳橡胶避孕套",
+            },
+            out_dir / "type10_med.jpg",
+        )
+        r_supp = eng.render_service_card(sample, 1, out_dir / "main_supp_1.jpg")
+
+        results = [r_food, r_pkg, r_3c, r_back_cos, r_back_child, r_textile, r_dim, r_med, r_supp]
+        for r in results:
+            assert isinstance(r, dict) and r.get("path"), f"bad render result: {r}"
+            assert_valid_1080_jpeg(Path(r["path"]))
+
+        print(json.dumps({"passed": True, "suite": "local_qua_image_engine", "rendered": len(results), "external_api_cost": 0}))
+
+
+if __name__ == "__main__":
+    main()

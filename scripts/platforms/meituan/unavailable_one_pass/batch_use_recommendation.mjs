@@ -1,0 +1,227 @@
+#!/usr/bin/env node
+/**
+ * Meituan Flash-Buy Step 0: Batch Official "使用推荐" (AutoFix) Engine.
+ *
+ * Live-verified protocol (v1.9.0):
+ *   1. Discovery MUST pass `tabType: 1` to `req(69282).fetchList({ effectType: 2, tabType: 1, needAudit: true, ... })`
+ *      (and `req(69282).fetchProductStatistics({ effectType: 2 })` reports `tabCountList` -> `tabType: 1`).
+ *      Without `tabType: 1`, `autoFixType` returns 0 and recommendation-eligible items are invisible.
+ *   2. Execution MUST call `req(88988).submitAutoFix({ spuIds: chunk, activityId: 0 })`
+ *      -> `POST /reuse/sc/product/retail/walle/w/autoFix` (with `M-Context: 商品管家` and comma-joined `spuIds`).
+ *      Do NOT call deprecated `req(69282).submitAutoFix` (`/sg/product/pc/walle/w/autoFix`), which returns HTML/SERVER_BIZ_ERROR.
+ *   3. Safety gates:
+ *      - Only operate on items inside `frozenCohortIds` when provided (initial frozen cohort scope contract).
+ *      - Skip items currently in `effectType=7` (under review).
+ *      - Skip any recommendation proposing affirmative gift/giveaway attributes (Rule 35).
+ */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+export function isGiftAffirmativeRecommendation(recommendItems = []) {
+  const recJson = JSON.stringify(recommendItems || []);
+  return /赠品|礼袋|礼盒|赠杯子|赠开瓶器|赠吸管|提供礼赠包装/.test(recJson)
+    && !/无|不|普通|环保|非/.test(recJson);
+}
+
+export function filterSafeRecommendationSpus(recList = [], options = {}) {
+  const frozenSet = options.frozenCohortIds
+    ? new Set([...options.frozenCohortIds].map(String))
+    : null;
+  const inReviewSet = new Set([...(options.inReviewIds || [])].map(String));
+
+  const safeIds = [];
+  const skippedOutOfCohort = [];
+  const skippedInReview = [];
+  const skippedGiftRisk = [];
+  const skippedNotAutoFixable = [];
+
+  for (const row of recList || []) {
+    const idStr = String(row?.id ?? row?.spuId ?? '');
+    if (!idStr) continue;
+    const af = Number(row?.autoFixType || 0);
+    if (af !== 1 && af !== 2) {
+      skippedNotAutoFixable.push(idStr);
+      continue;
+    }
+    if (frozenSet && !frozenSet.has(idStr)) {
+      skippedOutOfCohort.push(idStr);
+      continue;
+    }
+    if (inReviewSet.has(idStr)) {
+      skippedInReview.push(idStr);
+      continue;
+    }
+    const recs = row?.walleProblemItemDetail?.recommendItems || [];
+    if (isGiftAffirmativeRecommendation(recs)) {
+      skippedGiftRisk.push({ spu_id: idStr, name: row?.name || '', recs });
+      continue;
+    }
+    safeIds.push(Number(idStr));
+  }
+
+  return {
+    safeIds,
+    skippedOutOfCohort,
+    skippedInReview,
+    skippedGiftRisk,
+    skippedNotAutoFixable,
+  };
+}
+
+export function chunkIds(ids = [], chunkSize = 15) {
+  const size = Math.max(1, Math.min(Number(chunkSize) || 15, 20));
+  const out = [];
+  for (let i = 0; i < ids.length; i += size) {
+    out.push(ids.slice(i, i + size));
+  }
+  return out;
+}
+
+class CdpClient {
+  constructor(wsUrl) { this.wsUrl = wsUrl; this.id = 0; this.pending = new Map(); }
+  async connect() {
+    this.ws = new WebSocket(this.wsUrl);
+    await new Promise((res, rej) => {
+      this.ws.addEventListener('open', res, { once: true });
+      this.ws.addEventListener('error', rej, { once: true });
+    });
+    this.ws.addEventListener('message', (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id && this.pending.has(msg.id)) {
+        const { resolve, reject } = this.pending.get(msg.id);
+        this.pending.delete(msg.id);
+        if (msg.error) reject(new Error(JSON.stringify(msg.error)));
+        else resolve(msg.result);
+      }
+    });
+  }
+  send(method, params = {}, timeoutMs = 60000) {
+    const id = ++this.id;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`CDP timeout: ${method}`)); }, timeoutMs);
+      this.pending.set(id, { resolve: v => { clearTimeout(timer); resolve(v); }, reject: e => { clearTimeout(timer); reject(e); } });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  async evalFn(fn, arg, timeoutMs = 90000) {
+    const res = await this.send('Runtime.evaluate', { expression: `(${fn.toString()})(${JSON.stringify(arg)})`, returnByValue: true, awaitPromise: true }, timeoutMs);
+    if (res.exceptionDetails) throw new Error('JS Exception: ' + JSON.stringify(res.exceptionDetails));
+    return res.result?.value;
+  }
+  close() { try { this.ws?.close(); } catch {} }
+}
+
+async function runCli() {
+  const flag = (k, def = '') => {
+    const idx = process.argv.indexOf(k);
+    return idx >= 0 ? process.argv[idx + 1] : def;
+  };
+  const cdpUrl = flag('--cdp-url', 'http://127.0.0.1:9222');
+  const cohortFile = flag('--frozen-cohort', '');
+  const dryRun = process.argv.includes('--dry-run');
+  const chunkSize = Number(flag('--chunk-size', '15'));
+
+  let frozenCohortIds = null;
+  if (cohortFile) {
+    const raw = JSON.parse(await fs.readFile(path.resolve(cohortFile), 'utf8'));
+    const list = Array.isArray(raw) ? raw : (raw.spus || raw.ids || raw.items || []);
+    frozenCohortIds = list.map(x => String(typeof x === 'object' ? (x.id ?? x.spuId ?? x.spu_id) : x)).filter(Boolean);
+  }
+
+  const tabs = await (await fetch(`${cdpUrl}/json/list`)).json();
+  const mtTab = tabs.find(t => t.type === 'page' && t.url.includes('manager/home'));
+  if (!mtTab) throw new Error('Meituan manager/home tab not found on ' + cdpUrl);
+
+  const cm = new CdpClient(mtTab.webSocketDebuggerUrl);
+  await cm.connect();
+
+  const discovery = await cm.evalFn(async () => {
+    const hf = document.getElementById('hashframe');
+    const w = hf ? hf.contentWindow : window;
+    const wmPoiId = new URL(w.location.href).searchParams.get('wmPoiId') || '';
+    let r;
+    w.webpackChunkmrn_product_pc.push([[Math.floor(Math.random() * 1e9)], {}, x => { r = x; }]);
+    const api = r(69282);
+    const homeBefore = await api.fetchHomePage({ wmPoiId });
+    const recAll = [];
+    for (let p = 1; p <= 20; p++) {
+      const res = await api.fetchList({ effectType: 2, tabType: 1, needAudit: true, pageNum: p, pageSize: 20, searchWord: '' });
+      if (!res?.spus?.length) break;
+      recAll.push(...res.spus);
+      if (recAll.length >= Number(res.totalCount || 0)) break;
+    }
+    const et7Ids = [];
+    const first7 = await api.fetchList({ effectType: 7, needAudit: true, pageNum: 1, pageSize: 20, searchWord: '' });
+    et7Ids.push(...(first7?.spus || []).map(x => String(x.id)));
+    const pages7 = Math.ceil(Number(first7?.totalCount || 0) / 20);
+    for (let start = 2; start <= pages7; start += 8) {
+      const nums = [];
+      for (let p = start; p < Math.min(start + 8, pages7 + 1); p++) nums.push(p);
+      const got = await Promise.all(nums.map(pageNum => api.fetchList({ effectType: 7, needAudit: true, pageNum, pageSize: 20, searchWord: '' })));
+      for (const g of got) et7Ids.push(...(g?.spus || []).map(x => String(x.id)));
+    }
+    return { wmPoiId, homeBefore, recAll, et7Ids };
+  }, null);
+
+  const filtered = filterSafeRecommendationSpus(discovery.recAll, {
+    frozenCohortIds,
+    inReviewIds: discovery.et7Ids,
+  });
+
+  if (dryRun || !filtered.safeIds.length) {
+    cm.close();
+    console.log(JSON.stringify({ ok: true, dryRun, discovered: discovery.recAll.length, ...filtered, safeCount: filtered.safeIds.length }, null, 2));
+    return;
+  }
+
+  const chunks = chunkIds(filtered.safeIds, chunkSize);
+  const execRes = await cm.evalFn(async ({ wmPoiId, chunks }) => {
+    const hf = document.getElementById('hashframe');
+    const w = hf ? hf.contentWindow : window;
+    let r;
+    w.webpackChunkmrn_product_pc.push([[Math.floor(Math.random() * 1e9)], {}, x => { r = x; }]);
+    const walleApi = r(88988);
+    const mgrApi = r(69282);
+    const batchResults = [];
+    for (const chunk of chunks) {
+      const res = await walleApi.submitAutoFix({ spuIds: chunk, activityId: 0 });
+      batchResults.push(res);
+      await new Promise(x => setTimeout(x, 450));
+    }
+    await new Promise(x => setTimeout(x, 2500));
+    const homeAfter = await mgrApi.fetchHomePage({ wmPoiId });
+    const statAfter = await mgrApi.fetchProductStatistics({ effectType: 2 });
+    return {
+      successSpuIds: batchResults.flatMap(x => x?.successSpuIds || []),
+      errorMsgModels: batchResults.flatMap(x => x?.errorMsgModels || []),
+      homeAfter: {
+        goodSpuCount: homeAfter.goodSpuCount,
+        totalSpuCount: homeAfter.totalSpuCount,
+        underAuditSpuCount: homeAfter.underAuditSpuCount,
+        cards: homeAfter.qualityEffectItems,
+      },
+      statAfter: statAfter?.effectStatisticList || [],
+    };
+  }, { wmPoiId: discovery.wmPoiId, chunks });
+
+  cm.close();
+  console.log(JSON.stringify({
+    ok: true,
+    wmPoiId: discovery.wmPoiId,
+    discovered: discovery.recAll.length,
+    targeted: filtered.safeIds.length,
+    succeeded: execRes.successSpuIds.length,
+    errors: execRes.errorMsgModels,
+    skippedInReview: filtered.skippedInReview.length,
+    skippedOutOfCohort: filtered.skippedOutOfCohort.length,
+    skippedGiftRisk: filtered.skippedGiftRisk.length,
+    homeAfter: execRes.homeAfter,
+  }, null, 2));
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  runCli().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

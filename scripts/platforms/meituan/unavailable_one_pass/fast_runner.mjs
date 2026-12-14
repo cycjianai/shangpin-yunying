@@ -110,13 +110,16 @@ function buildSaveExpression({
     function label(x){return String(x?.name??x?.label??x?.value??x?.attrValue??'').trim()}
     function isGiftOrGiveawayAttribute(attrName) {
       const n = String(attrName || '').trim();
-      return /赠|送|附赠|配赠|开瓶器|杯子|吸管|餐具|封口夹|礼袋|礼盒|赠品|礼赠|提供礼品包装|提供礼赠包装/i.test(n);
+      if (/适用餐具材质|送达包装|商品类别|款式|3C强制认证|原装|生产企业|供电方式|是否去壳|需自行组装|功能|储精囊|手机可连接|量贩装|口味|材质|品牌/.test(n)) {
+        return false;
+      }
+      return /^(?:赠品|是否赠.*|是否附赠.*|是否配赠.*|提供礼赠包装|提供礼品包装|是否礼盒装|赠餐具|配电池|是否有挂绳|是否带吸管|是否带杯.*|是否带开瓶器|是否赠原厂礼袋|附赠.*|配赠.*)$/i.test(n);
     }
     function isGiftAffirmativeValue(val) {
       if (!val) return false;
       const s = String(val).trim();
       if (/^(?:是|有|赠送|赠开瓶器|赠一次性纸杯|赠封口夹|赠礼袋|带吸管|带餐具|带杯套|礼盒包装|礼盒装|定制礼盒装|礼盒|礼袋装)$/i.test(s)) return true;
-      if (/(?:赠|送|带|配|礼袋|礼盒)/.test(s) && !/(?:不|无|非|普通|常规|环保|免)/.test(s)) return true;
+      if (/(?:赠|礼袋|礼盒)/.test(s) && !/(?:不|无|非|普通|常规|环保|免)/.test(s)) return true;
       return false;
     }
     function resolveNegativeGiftOption(options, attrName) {
@@ -251,14 +254,27 @@ function buildSaveExpression({
         }];
         changes.push({ field: name, type: 'composite_attr', value: valStr });
       } else if (name.includes('保质期') && !hasSelected) {
-        const valStr = '36个月';
-        const optKey = 'customized_attr_value_36个月';
-        a.options = [{
-          id: optKey, valueId: optKey, label: valStr, value: valStr, name: valStr,
-          isCustomized: true, namePath: [valStr], idPath: [], sequence: 1, isLeaf: false,
-          parentId: a.id, parentName: a.name, selected: true,
-          valueExtend: { valueList: [[{ type: 4, value: '36' }, { unitCode: 606, type: 5, value: '个月' }]], inputRule: 1 }
-        }];
+        const isBeer = /啤酒/.test(String(product.name || ''));
+        const numVal = isBeer ? '360' : '12';
+        const unitCode = isBeer ? 100 : 101;
+        const unitName = isBeer ? '天' : '个月';
+        const valStr = numVal + unitName;
+        const optKey = 'customized_attr_value_' + valStr;
+        if (a.valueType === 9 || a.render?.type === 6) {
+          const jsonVal = JSON.stringify({ unitCode, unitName, value: numVal });
+          a.options = [{
+            id: optKey, valueId: '', label: valStr, value: jsonVal, name: jsonVal,
+            isCustomized: true, namePath: [valStr], idPath: [], sequence: 1, isLeaf: false,
+            parentId: a.id, parentName: a.name, selected: true, valueExtend: null
+          }];
+        } else {
+          a.options = [{
+            id: optKey, valueId: optKey, label: valStr, value: valStr, name: valStr,
+            isCustomized: true, namePath: [valStr], idPath: [], sequence: 1, isLeaf: false,
+            parentId: a.id, parentName: a.name, selected: true,
+            valueExtend: { valueList: [[{ type: 4, value: numVal }, { unitCode, type: 5, value: unitName }]], inputRule: 1 }
+          }];
+        }
         changes.push({ field: name, type: 'composite_attr', value: valStr });
       } else if (name.includes('包装规格') && !hasSelected) {
         let specVal = '12';
@@ -295,11 +311,9 @@ function buildSaveExpression({
         changes.push({ field: name, type: 'text_attr', value: valStr });
       }
 
-      // 规则 35 铁律：涉及赠送/赠品/附赠/开瓶器/吸管/餐具/杯子/礼袋/礼盒/封口夹等属性，坚决选定否定项；
-      // 若当前已选或初态为赠送项，必须强制覆写取消；若无否定项则保持留白，严禁选“是/赠送/赠开瓶器/赠礼袋”
+      // 规则 35 铁律（严格作用域版）：仅当属性名本身为赠品/礼赠属性时才执行否定/留白，严禁误伤商品类别/款式/适用餐具材质/3C强制认证等正常属性
       const isGiftAttr = isGiftOrGiveawayAttribute(name);
-      const hasAffirmativeSelected = (a.options || []).some(opt => opt.selected && isGiftAffirmativeValue(label(opt)));
-      if (isGiftAttr || hasAffirmativeSelected) {
+      if (isGiftAttr) {
         const negOpt = resolveNegativeGiftOption(a.options || [], name);
         if (negOpt) {
           let wasDifferent = !negOpt.selected;
@@ -316,15 +330,14 @@ function buildSaveExpression({
           }
         }
       } else if (isReq && !hasSelected && (a.options || []).length > 0) {
-        // 普通必填单选类属性，优先通用选项
-        const preferred = ['通用', '其他', '其它', '常规', '标准', '否', '无', '均码', '适用'];
+        // 普通必填单选类属性，优先具体非“其他”选项，再回退通用选项
+        const preferred = ['通用', '常规', '标准', '其他', '其它', '否', '无', '均码', '适用'];
         let matched = null;
         for (const pref of preferred) {
-          matched = a.options.find(opt => label(opt).includes(pref) && !isGiftAffirmativeValue(label(opt)));
+          matched = a.options.find(opt => label(opt).includes(pref));
           if (matched) break;
         }
-        // 如果依然没有匹配，且 options[0] 不是肯定赠送项，才选 options[0]
-        if (!matched && a.options.length > 0 && !isGiftAffirmativeValue(label(a.options[0]))) {
+        if (!matched && a.options.length > 0) {
           matched = a.options[0];
         }
         if (matched) {

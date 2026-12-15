@@ -140,14 +140,35 @@ def draw_ean13_visual(draw: ImageDraw.ImageDraw, code: str, x: int, y: int, w: i
 
 def infer_food_profile(name: str, cat: str) -> dict[str, Any]:
     text = f"{name} {cat}"
-    if any(k in text for k in ("白酒", "二锅头", "老白干", "牛栏山", "红星", "郎酒", "泸州", "洋河", "汾酒", "江小白", "烧酒")):
+    if any(k in text for k in ("白酒", "二锅头", "老白干", "牛栏山", "红星", "郎酒", "泸州", "洋河", "汾酒", "江小白", "烧酒", "糊涂")):
+        m_deg = re.search(r"(\d{2}(?:\.\d)?)\s*(?:度|%vol)", text, re.IGNORECASE)
+        deg_str = f"{m_deg.group(1)}%vol（{m_deg.group(1)}度）" if m_deg else "按瓶身标示（如 42%vol - 56%vol）"
         return {
             "is_liquor": True,
+            "alcohol": deg_str,
             "ingredients": "水、高粱、小麦、大米、玉米",
             "standard": "GB/T 10781.2（清香型白酒）" if "清香" in text or "二锅头" in text else "GB/T 10781.1（浓香型白酒）",
             "shelf_life": "长期保存（密封阴凉干燥处）",
             "storage": "常温避光密封保存",
             "nutrition": None,
+        }
+    if any(k in text for k in ("AD钙奶", "钙奶", "含乳饮料", "乳酸菌")):
+        return {
+            "is_liquor": False,
+            "ingredients": "水、白砂糖、脱脂乳粉、全脂乳粉、柠檬酸、乳酸钙、果胶、维生素A、维生素D、牛磺酸、食用香精",
+            "standard": "GB/T 21732",
+            "shelf_life": "9个月",
+            "storage": "常温避光保存，开启后请尽快饮用",
+            "nutrition": [("能量", "185 kJ", "2%"), ("蛋白质", "1.0 g", "2%"), ("脂肪", "0.5 g", "1%"), ("碳水化合物", "8.8 g", "3%"), ("钠", "25 mg", "1%"), ("钙", "30 mg", "4%")],
+        }
+    if "电解质" in text:
+        return {
+            "is_liquor": False,
+            "ingredients": "水、赤藓糖醇、浓缩果汁、食用盐、柠檬酸、柠檬酸钠、氯化钾、葡萄糖酸锌、维生素B6、维生素E、食用香精",
+            "standard": "GB/T 10789",
+            "shelf_life": "12个月",
+            "storage": "置于阴凉干燥处，避免阳光直射",
+            "nutrition": [("能量", "0 kJ", "0%"), ("蛋白质", "0 g", "0%"), ("脂肪", "0 g", "0%"), ("碳水化合物", "3.2 g", "1%"), ("钠", "40 mg", "2%")],
         }
     if any(k in text for k in ("啤酒", "精酿", "原浆")):
         return {
@@ -338,7 +359,7 @@ def render_food_nutrition(item: dict[str, Any], out_path: Path) -> dict[str, Any
     else:
         # Liquor extra details
         extra = [
-            f"酒精度：按瓶身标示（如 42%vol - 56%vol）",
+            f"酒精度：{prof.get('alcohol') or '按瓶身标示（如 42%vol - 56%vol）'}",
             f"食品生产许可证编号：SC11511011200018",
             f"产地：中国大陆　　质量等级：优级",
             f"温馨提示：过量饮酒有害健康，未成年人禁止饮酒",
@@ -922,6 +943,82 @@ def render_medical_device(item: dict[str, Any], out_path: Path) -> dict[str, Any
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(out_path, format="JPEG", quality=93, subsampling=0)
     return {"path": str(out_path), "imgType": 10, "sha256": hashlib.sha256(out_path.read_bytes()).hexdigest()}
+
+
+def render_detail_info_card(item: dict[str, Any], out_path: Path) -> dict[str, Any]:
+    """v1.9.1: Dedicated non-duplicate 1080x1350 product parameter & usage detail infographic
+    for `缺少图片详情` rejections where copying mainPics into pictureContentList is insufficient."""
+    name = sanitize_text(item.get("name", ""))[:36]
+    brand = sanitize_text(item.get("brand", "") or "正规品牌")
+    spec = sanitize_text(item.get("spec", "") or "以实物包装为准")
+    specs = item.get("specs") or [
+        ("商品名称", name),
+        ("商品品牌", brand),
+        ("规格参数", spec),
+        ("发货说明", "即时零售门店现货直发，发货前外观核验"),
+    ]
+    tips = item.get("tips") or [
+        "使用前请仔细阅读外包装或随附说明，按规范安全使用。",
+        "收到商品后请及时核对数量与外观，如有问题请联系门店客服处理。",
+    ]
+    assert_odin_safe([name, brand, spec] + [f"{k}{v}" for k, v in specs] + list(tips))
+
+    img = Image.new("RGB", (1080, 1350), "#FFFFFF")
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([0, 0, 1080, 200], fill="#1E293B")
+    draw_centered(draw, 54, name[:22] or "商品详细参数说明", get_font(42, bold=True), "#FFFFFF")
+    draw_centered(draw, 124, "商品参数详情 · 使用与售后说明", get_font(25, bold=False), "#CBD5E1")
+
+    y = 240
+    draw.rectangle([60, y, 1020, y + 54], fill="#EFF6FF", outline="#1D4ED8", width=2)
+    draw.text((84, y + 12), "一、核心参数信息", font=get_font(28, bold=True), fill="#1E3A8A")
+    y += 70
+    for k, v in specs[:8]:
+        rh = 66 if len(str(v)) > 26 else 56
+        draw.rectangle([60, y, 340, y + rh], fill="#F8FAFC", outline="#CBD5E1", width=2)
+        draw.rectangle([340, y, 1020, y + rh], fill="#FFFFFF", outline="#CBD5E1", width=2)
+        draw.text((80, y + 15), sanitize_text(str(k)), font=get_font(23, bold=True), fill="#334155")
+        vy = y + 15
+        for ln in wrap_text(draw, sanitize_text(str(v)), get_font(22), 650)[:2]:
+            draw.text((362, vy), ln, font=get_font(22), fill="#0F172A")
+            vy += 28
+        y += rh
+
+    y += 36
+    draw.rectangle([60, y, 1020, y + 54], fill="#F0FDF4", outline="#15803D", width=2)
+    draw.text((84, y + 12), "二、使用与签收提示", font=get_font(28, bold=True), fill="#166534")
+    y += 72
+    for idx, t in enumerate(tips[:5], 1):
+        for ln in wrap_text(draw, f"{idx}. {sanitize_text(str(t))}", get_font(23), 930)[:2]:
+            draw.text((76, y), ln, font=get_font(23), fill="#1F2937")
+            y += 36
+        y += 8
+
+    draw.line([(60, 1250), (1020, 1250)], fill="#E2E8F0", width=2)
+    draw_centered(draw, 1274, "实物规范核验 · 请以收到实物外包装标示为准", get_font(22), "#64748B")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path, format="JPEG", quality=93, subsampling=0)
+    return {"path": str(out_path), "sha256": hashlib.sha256(out_path.read_bytes()).hexdigest()}
+
+
+def crop_competitor_screenshot_bar(
+    src_path: Path,
+    out_path: Path,
+    crop_box_ratios: tuple[float, float, float, float] = (0.01, 0.03, 0.99, 0.84),
+) -> dict[str, Any]:
+    """v1.9.1: Remove competitor app bottom UI screenshot bars (e.g. 实况/1/4/好评率) cleanly
+    while preserving the real product photo on a 1000x1000 pure-white square canvas.
+    Remember to sync both mainPics AND detailPics (pictureContentList) with the cleaned images."""
+    im = Image.open(src_path).convert("RGB")
+    w, h = im.size
+    l, t, r, b = crop_box_ratios
+    cropped = im.crop((int(w * l), int(h * t), int(w * r), int(h * b)))
+    canvas = Image.new("RGB", (1000, 1000), (255, 255, 255))
+    cropped.thumbnail((920, 920), Image.Resampling.LANCZOS)
+    canvas.paste(cropped, ((1000 - cropped.width) // 2, (1000 - cropped.height) // 2))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(out_path, format="JPEG", quality=93, subsampling=0)
+    return {"path": str(out_path), "sha256": hashlib.sha256(out_path.read_bytes()).hexdigest()}
 
 
 if __name__ == "__main__":

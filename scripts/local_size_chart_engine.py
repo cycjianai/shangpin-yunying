@@ -151,6 +151,8 @@ WOMEN_SET: dict[str, tuple[str, ...]] = {
     "XL": ("66", "106", "98", "70-94", "108", "125-140"),
     "2XL": ("68", "110", "100", "74-98", "112", "140-155"),
     "3XL": ("70", "114", "102", "78-102", "116", "155-175"),
+    "4XL": ("72", "118", "104", "82-106", "120", "175-195"),
+    "5XL": ("74", "122", "106", "86-110", "124", "195-215"),
 }
 WOMEN_PANTS: dict[str, tuple[str, ...]] = {
     "XS": ("96", "60", "90", "54", "70-85"),
@@ -160,6 +162,8 @@ WOMEN_PANTS: dict[str, tuple[str, ...]] = {
     "XL": ("101", "76", "106", "62", "125-140"),
     "2XL": ("102", "80", "110", "64", "140-155"),
     "3XL": ("103", "84", "114", "66", "155-175"),
+    "4XL": ("104", "88", "118", "68", "175-195"),
+    "5XL": ("105", "92", "122", "70", "195-215"),
 }
 MEN_PANTS: dict[str, tuple[str, ...]] = {
     "S": ("98", "72", "96", "56", "95-115"),
@@ -538,7 +542,7 @@ def parse_skus(spu_name: str, skus: list[dict[str, Any]] | None) -> dict[str, An
     free_weight: str | None = None
 
     size_re = re.compile(
-        r"(?<![A-Za-z])(XXS|XS|S|M|L|XL|2XL|XXL|3XL|XXXL|4XL|XXXXL|5XL)(?![A-Za-z])",
+        r"(?<![A-Za-z])(XXS|XS|S|M|L|XL|2XL|XXL|3XL|XXXL|4XL|XXXXL|5XL|XXXXXL)(?![A-Za-z])",
         re.IGNORECASE,
     )
     weight_re = re.compile(r"(?:建议|适合)?\s*(\d{2,3})\s*[-~—到]\s*(\d{2,3})\s*斤?")
@@ -551,7 +555,8 @@ def parse_skus(spu_name: str, skus: list[dict[str, Any]] | None) -> dict[str, An
     shoe_re = re.compile(r"(?:^|[^\d])(3[5-9]|4[0-6])(?:码|$|[^\d])")
     kids_re = re.compile(r"(?:^|[^\d])(80|90|100|110|120|130|140|150|160)(?:cm|码|$|[^\d])", re.IGNORECASE)
 
-    for sp in specs:
+    for raw_sp in specs:
+        sp = raw_sp.replace("\u2179", "X").replace("\u2169", "X").replace("×", "x")
         for cw in COLOR_WORDS:
             if cw in sp and cw not in colors:
                 colors.append(cw)
@@ -1136,9 +1141,18 @@ def build_size_chart_spec(item: dict[str, Any]) -> dict[str, Any]:
         assert_odin_safe_spec(spec)
         return spec
 
-    # 14. Pants / Jeans / Shorts / Yoga pants
-    if any(k in cat for k in ("牛仔裤", "裤装", "休闲裤", "睡裤", "家居裤", "西服裤", "冲锋衣裤", "瑜伽")) or any(
-        k in name for k in ("牛仔裤", "休闲裤", "西装裤", "阔腿裤", "鲨鱼裤", "糯米裤", "冲锋裤", "短裤", "热裤", "长裤", "铅笔裤")
+    # 14. Pants / Jeans / Shorts / Leggings / Yoga pants (exclude multi-piece sets so sets get tops+pants columns)
+    is_multi_piece_set = any(k in name for k in ("套装", "两件套", "三件套", "睡衣套装"))
+    if not is_multi_piece_set and (
+        any(k in cat for k in ("牛仔裤", "裤装", "休闲裤", "睡裤", "家居裤", "西服裤", "冲锋衣裤", "瑜伽", "打底裤"))
+        or any(
+            k in name
+            for k in (
+                "牛仔裤", "休闲裤", "西装裤", "阔腿裤", "鲨鱼裤", "打底裤", "九分裤", "七分裤",
+                "五分裤", "瑜伽裤", "运动裤", "卫裤", "工装裤", "束脚裤", "直筒裤",
+                "糯米裤", "冲锋裤", "短裤", "热裤", "长裤", "铅笔裤",
+            )
+        )
     ):
         if len(parsed["num_sizes"]) >= 2:
             p_rows = [[f"{n} 码", *NUM_PANTS[n]] for n in parsed["num_sizes"][:6]]

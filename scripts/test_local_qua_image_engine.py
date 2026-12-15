@@ -66,13 +66,27 @@ def main() -> None:
             out_dir / "type10_med.jpg",
         )
         r_supp = eng.render_service_card(sample, 1, out_dir / "main_supp_1.jpg")
+        r_ad = eng.render_food_nutrition({**sample, "name": "娃哈哈 AD钙奶饮料 220g/瓶"}, out_dir / "type5_ad.jpg")
+        r_liq = eng.render_food_nutrition({**sample, "name": "百年糊涂 33度浓香型白酒 125ml/瓶"}, out_dir / "type5_liq33.jpg")
 
-        results = [r_food, r_pkg, r_3c, r_back_cos, r_back_child, r_textile, r_dim, r_med, r_supp]
+        results = [r_food, r_pkg, r_3c, r_back_cos, r_back_child, r_textile, r_dim, r_med, r_supp, r_ad, r_liq]
         for r in results:
             assert isinstance(r, dict) and r.get("path"), f"bad render result: {r}"
             assert_valid_1080_jpeg(Path(r["path"]))
 
-        print(json.dumps({"passed": True, "suite": "local_qua_image_engine", "rendered": len(results), "external_api_cost": 0}))
+        # v1.9.1: dedicated non-duplicate 1080x1350 detail infographic card
+        r_det = eng.render_detail_info_card({**sample, "name": "示例无线除螨仪"}, out_dir / "detail_card.jpg")
+        with Image.open(Path(r_det["path"])) as im_det:
+            assert im_det.size == (1080, 1350), f"unexpected detail size: {im_det.size}"
+
+        # v1.9.1: competitor screenshot bar bottom crop onto clean 1000x1000 white canvas
+        raw_src = out_dir / "raw_crop_src.jpg"
+        Image.new("RGB", (800, 800), (200, 120, 40)).save(raw_src, format="JPEG")
+        r_crop = eng.crop_competitor_screenshot_bar(raw_src, out_dir / "cropped_clean.jpg")
+        with Image.open(Path(r_crop["path"])) as im_crop:
+            assert im_crop.size == (1000, 1000), f"unexpected crop size: {im_crop.size}"
+
+        print(json.dumps({"passed": True, "suite": "local_qua_image_engine", "rendered": len(results) + 2, "external_api_cost": 0}))
 
 
 if __name__ == "__main__":

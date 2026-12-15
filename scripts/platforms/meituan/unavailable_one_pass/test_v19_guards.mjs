@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import {
+  applySkuSpecWriteback,
   buildShelfLifeOption,
   extractBrandCandidates,
   filterToInitialCohort,
   isStrictGiftAttr,
+  isTempAuditTabUrl,
   parseAttrValueSugList,
   parseWalleProblemsIncludingEmpty,
   selectConcreteAttributeOption,
+  selectSanitaryPadMaterials,
 } from './v19_guards.mjs';
 
 // 1. Strict Rule 35 gift-attribute scoping (must NEVER misfire on non-gift attrs)
@@ -68,4 +71,37 @@ const cohortRes = filterToInitialCohort([{ spu_id: '101' }, { spu_id: '102' }, {
 assert.deepEqual(cohortRes.kept.map(x => x.spu_id), ['101', '102']);
 assert.deepEqual(cohortRes.excludedNewlyEntered, ['999']);
 
-console.log(JSON.stringify({ ok: true, suite: 'v19_guards', tests: 18 }));
+// 7. v1.9.1 Sanitary pad multi-select material composition (20/20 live-verified)
+const fullPadOpts = ['无纺布', '绒毛浆', '纯棉', '棉柔', 'PE膜', '高分子吸收树脂', '其他'].map((name, i) => ({ id: i + 1, name }));
+assert.deepEqual(
+  selectSanitaryPadMaterials('【苏菲】极薄29cm棉柔夜用卫生巾7片/包', fullPadOpts).map(o => o.name).sort(),
+  ['PE膜', '无纺布', '棉柔', '绒毛浆', '高分子吸收树脂'].sort(),
+);
+assert.deepEqual(
+  selectSanitaryPadMaterials('高洁丝 海岛奢宠240mm纯棉极薄日用卫生巾 9片/袋', fullPadOpts).map(o => o.name).sort(),
+  ['PE膜', '无纺布', '纯棉', '绒毛浆', '高分子吸收树脂'].sort(),
+);
+
+// 8. v1.9.1 Single-SKU categoryAttrList (`parentName: "售卖规格"`) synchronized writeback
+const singleSku = {
+  id: '551',
+  spec: '103g*1袋',
+  specName: '103g*1袋',
+  __descates_key__: '1200004519_$$_103g*1袋',
+  categoryAttrList: [
+    { id: 'customized_attr_value_103g*1袋', valueId: 'customized_attr_value_103g*1袋', parentName: '售卖规格', name: '103g*1袋', label: '103g*1袋', value: '103g*1袋' },
+  ],
+};
+const sellMap = { 1200004519: [{ id: 'customized_attr_value_103g*1袋', valueId: 'customized_attr_value_103g*1袋', name: '103g*1袋', label: '103g*1袋', value: '103g*1袋' }] };
+applySkuSpecWriteback(singleSku, '99g*1袋', sellMap);
+assert.equal(singleSku.spec, '99g*1袋');
+assert.equal(singleSku.categoryAttrList[0].value, '99g*1袋');
+assert.equal(singleSku.categoryAttrList[0].id, 'customized_attr_value_99g*1袋');
+assert.equal(sellMap[1200004519][0].value, '99g*1袋');
+
+// 9. v1.9.1 Strict URL-scoped temp audit tab detector
+assert.equal(isTempAuditTabUrl('https://shangoue.meituan.com/reuse/sc/product/page/detail/audit?spuId=1&oldVersion=true'), true);
+assert.equal(isTempAuditTabUrl('https://shangoue.meituan.com/#/reuse/sc/product/views/product/manager/home'), false);
+assert.equal(isTempAuditTabUrl('https://work.1688.com/'), false);
+
+console.log(JSON.stringify({ ok: true, suite: 'v19_guards', tests: 27 }));

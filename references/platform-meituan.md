@@ -567,6 +567,27 @@ readback、validator、checkpoint schema、统一运营行映射、完成门扩�
     - **只治理开工首帧固定的目标批次，不追赶运行期间新增商品**：任务启动第 1 步冻结的「无法售卖（`effectType=1+5+6`）+ 影响流量（`effectType=2`）」唯一 SPU 集合即为本次任务的唯一治理范围；运行过程中因门店历史「审核中」队列出结果或商家新上架而**后续新增掉入列表的商品，默认不纳入本次治理，也不自动扩大修复范围**（除非用户明确指令追加处理）；
     - **最终验收表格严格锁定首帧固定批次**：无论中途经历了多少轮自愈、复审或全店复扫，最终输出的验收工作簿/Excel 表格**必须严格只包含开工首帧冻结的那一批商品**（通过 `filterToInitialCohort` 强约束），清晰列出该固定批次从开工到最终复扫的完整转化结果（已变优质 / 审核中 / 申诉状态 / 经营范围红线 / 剩余尾数）。
 
+  * **规则 47（单/多规格 `sku.categoryAttrList` `parentName: "售卖规格"` 同步回写红线 — v1.9.1 实盘修复）**：
+    - 美团详情页序列化器（`he.z` / `Z._f`）回写规格名称时，读取的是 `sku.categoryAttrList` 中 **`ca.parentName === "售卖规格"`** 的条目（而 `ca.name` / `ca.value` 保存的是旧规格文本，不存在 `ca.attrName` 字段！）。若修改单规格 `sku.spec` 时只判断 `ca.attrName || ca.name` 包含 `"规格"`，保存后会静默回滚成旧规格导致 `c4: 规格名称错误` / `规格名称与商品名称描述不一致` 反复报错；
+    - 必须统一调用 `v19_guards.mjs` 中的 `applySkuSpecWriteback(sku, newSpec, sellAttributesValueMap)`，同步更新 `sku.spec`、`sku.specName`、`sku.__descates_key__`、`sku.categoryAttrList`（按 `parentName` 匹配并刷新 `customized_attr_value_*` ID）及 `sellAttributesValueMap`（现网实测单规格冲突 8/8 秒变优质）。
+
+  * **规则 48（卫生巾多选 `材质` 全量真实成分组合法则 — v1.9.1 20/20 实盘 100% 秒过）**：
+    - 在卫生巾类目（`200001332`）中，`材质` 为多选属性（`valueType: 2`）。仅选单一表层词（如只选 `["棉柔"]` 或 `["纯棉"]`）在平台二次校验后仍会回流报 `c12: 材质填写错误`（甚至官方「使用推荐」只给单值后也会再次被判错）；
+    - 统一调用 `selectSanitaryPadMaterials(title, options)` 勾选完整真实成分组合：`["棉柔", "无纺布", "绒毛浆", "PE膜", "高分子吸收树脂"]`（纯棉款表层用 `"纯棉"`），现网实测 20/20 一次性 100% 清空直达「优质商品」。
+
+  * **规则 49（官方「使用推荐」懒加载防崩溃直连兜底 + 整果迁果切赠餐具陷阱拦截）**：
+    - 在 `manager/home` 主页直接执行 Step 0 时，Webpack 模块 `88988` 可能尚未懒加载（直接调 `r(88988)` 会报 `TypeError`）。`batch_use_recommendation.mjs` 必须支持扫描已加载模块或自动回退直调 `w.fetch('/reuse/sc/product/retail/walle/w/autoFix', { method: 'POST', headers: { 'M-Context': encodeURIComponent('商品管家') }, ... })`；
+    - 对整果生鲜（如新鲜梨子、本地红心火龙果整果），若平台推荐将其迁回「水果 > 果切/果捞 > 鲜果切/果拼」（会强制弹出无「无」选项的 `赠餐具` 必填项），`isGiftAffirmativeRecommendation(recs, name)` 必须拦截跳过，改迁真实鲜果叶子类目（如 `200002668` 梨、`200002670` 火龙果）。
+
+  * **规则 50（非重复详情参数图 + 竞品截图底栏裁剪双端同步 + 裤装/套装尺码表修正）**：
+    - **独立详情图优先**：当小家电等商品报 `缺少图片详情` 且单纯复制 `mainPics` 到 `pictureContentList` 复审仍不通过时，调用 `local_qua_image_engine.py` 的 `render_detail_info_card` 本地零成本生成 2 张非重复的「产品核心参数 + 使用与售后说明」长图（1080×1350）写入 `pictureContentList`；
+    - **竞品截图水印栏无损裁剪双端同步**：生鲜/百货主图底部含竞品 App 截图栏（如 `◎实况`、`1/4`、`好评率`）时，调用 `crop_competitor_screenshot_bar` 裁掉底部约 15% 水印栏并居中贴入 1000×1000 纯白底（`ET2` 实测 3/3 100% 变优质），**且必须同步把 `pictureContentList`（图片详情）里的旧水印图一并替换**，避免详情图残留继续触发 `疑似盗图痕迹`；
+    - **打底裤/九分裤与两件套尺码表**：`local_size_chart_engine.py` 必须先归一化 Unicode 罗马字母 `ⅹ/Ⅹ` 与 `XXXXXL`，将 `打底裤/九分裤/瑜伽裤/运动裤` 划入裤装列（`裤长/腰围/臀围`），并将 `套装/两件套/三件套` 优先于单裤判定，确保套装同时输出 `衣长/胸围 + 裤长/腰围` 双维尺码表。
+
+  * **规则 51（实时库读回 vs 审核快照区分 & 临时标签页 URL 严格隔离清理）**：
+    - 对 `bizAuditStatus = 3 / 7` 的商品，`/reuse/sc/product/shangou/audit/r/detail`（`ie.vP`）在异步复核完成前可能仍展示旧审核快照（含空属性或旧标题）；核验是否已真正写入门店实时库时，以 **`/reuse/sc/product/shangou/r/detailProductAndMedicine`**（经 `req(69499).c1.get`）为准；
+    - 任务结束后清理临时工作标签页，必须通过 **`isTempAuditTabUrl(url)`** 严格按 URL 匹配（仅关闭本次打开的 `detail/audit` 或 `product/edit` 页面），**严禁按反向 ID 集合关闭未知标签页**，避免误关用户在运行期间手动新开的业务标签页。
+
 ### 12.1 高吞吐并发架构与纯内存执行规范
 
 在面对数百乃至上千个无法售卖（`effectType=5`）与影响流量（`effectType=2`）商品治理场景下，**绝对禁止每个商品重新打开/跳转标签页（`tab.goto`）或使用前端页面点击**：

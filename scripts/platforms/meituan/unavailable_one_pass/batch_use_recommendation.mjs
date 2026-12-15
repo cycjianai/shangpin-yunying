@@ -17,10 +17,16 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-export function isGiftAffirmativeRecommendation(recommendItems = []) {
+export function isGiftAffirmativeRecommendation(recommendItems = [], productName = '') {
   const recJson = JSON.stringify(recommendItems || []);
-  return /赠品|礼袋|礼盒|赠杯子|赠开瓶器|赠吸管|提供礼赠包装/.test(recJson)
+  const directGift = /赠品|礼袋|礼盒|赠杯子|赠开瓶器|赠吸管|提供礼赠包装|赠餐具/.test(recJson)
     && !/无|不|普通|环保|非/.test(recJson);
+  if (directGift) return true;
+  // v1.9.1 guard: prevent moving whole fresh fruit into cut-fruit category (which mandates 赠餐具!)
+  const isWholeFruit = /整果|鲜果|现摘|梨子|火龙果|苹果|脐橙|蜜柚|猕猴桃/.test(String(productName || ''))
+    && !/果切|果拼|果捞|切块|切好/.test(String(productName || ''));
+  const movesToCutFruit = /果切|果拼|果捞/.test(recJson);
+  return isWholeFruit && movesToCutFruit;
 }
 
 export function filterSafeRecommendationSpus(recList = [], options = {}) {
@@ -52,7 +58,7 @@ export function filterSafeRecommendationSpus(recList = [], options = {}) {
       continue;
     }
     const recs = row?.walleProblemItemDetail?.recommendItems || [];
-    if (isGiftAffirmativeRecommendation(recs)) {
+    if (isGiftAffirmativeRecommendation(recs, row?.name || '')) {
       skippedGiftRisk.push({ spu_id: idStr, name: row?.name || '', recs });
       continue;
     }
@@ -180,11 +186,41 @@ async function runCli() {
     const w = hf ? hf.contentWindow : window;
     let r;
     w.webpackChunkmrn_product_pc.push([[Math.floor(Math.random() * 1e9)], {}, x => { r = x; }]);
-    const walleApi = r(88988);
+    // v1.9.1: module 88988 may not be lazy-loaded yet on manager/home; scan loaded modules or fall back to direct fetch
+    let walleApi = null;
+    try {
+      if (r.m && r.m[88988]) walleApi = r(88988);
+    } catch {}
+    if (!walleApi || typeof walleApi.submitAutoFix !== 'function') {
+      for (const [mid, fn] of Object.entries(r.m || {})) {
+        if (String(fn).includes('/reuse/sc/product/retail/walle/w/autoFix')) {
+          try {
+            const mod = r(mid);
+            if (typeof mod?.submitAutoFix === 'function') { walleApi = mod; break; }
+          } catch {}
+        }
+      }
+    }
     const mgrApi = r(69282);
     const batchResults = [];
     for (const chunk of chunks) {
-      const res = await walleApi.submitAutoFix({ spuIds: chunk, activityId: 0 });
+      let res;
+      if (walleApi && typeof walleApi.submitAutoFix === 'function') {
+        res = await walleApi.submitAutoFix({ spuIds: chunk, activityId: 0 });
+      } else {
+        const body = new URLSearchParams({ wmPoiId: String(wmPoiId), spuIds: chunk.join(','), activityId: '0' });
+        const resp = await w.fetch('/reuse/sc/product/retail/walle/w/autoFix', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+            'M-Context': encodeURIComponent('商品管家'),
+          },
+          credentials: 'include',
+          body: body.toString(),
+        });
+        const j = await resp.json();
+        res = j?.data || j;
+      }
       batchResults.push(res);
       await new Promise(x => setTimeout(x, 450));
     }

@@ -53,6 +53,14 @@ const sampleList = [
 
 assert.equal(isGiftAffirmativeRecommendation(sampleList[2].walleProblemItemDetail.recommendItems), true);
 assert.equal(isGiftAffirmativeRecommendation(sampleList[3].walleProblemItemDetail.recommendItems), false);
+assert.equal(
+  isGiftAffirmativeRecommendation([{ code: 3, name: '商品类目', value: '水果>果切/果捞>鲜果切/果拼' }], '果园现摘新鲜梨子约300g'),
+  true,
+);
+assert.equal(
+  isGiftAffirmativeRecommendation([{ code: 3, name: '商品类目', value: '水果>果切/果捞>鲜果切/果拼' }], '盒装新鲜果切西瓜拼盘300g'),
+  false,
+);
 
 const res = filterSafeRecommendationSpus(sampleList, {
   frozenCohortIds: ['1001', '1002', '1003', '1004', '1006'],
@@ -68,4 +76,4 @@ assert.deepEqual(res.skippedNotAutoFixable, ['1006']);
 
 assert.deepEqual(chunkIds([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
 
-console.log(JSON.stringify({ ok: true, suite: 'batch_use_recommendation', tests: 7 }));
+console.log(JSON.stringify({ ok: true, suite: 'batch_use_recommendation', tests: 9 }));

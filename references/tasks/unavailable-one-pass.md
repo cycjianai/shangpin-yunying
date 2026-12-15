@@ -18,3 +18,4 @@
 - 整改字段按其正常命名空间记录；审核原文用 `review.reason`，集合复扫用 `review.scope_state`。
 - 字段已回读但未退出审核集合为 `waiting_platform_review`；只有物化、保护和稳定复扫都通过才是 `verified_complete`。
 - `SPU清单` 同时写执行前全部原因、本次实际整改、回读和最终集合状态。
+- v1.9.1 实盘补充门禁：单/多规格修改必须通过 `applySkuSpecWriteback` 同步 `sku.categoryAttrList`（按 `parentName: "售卖规格"`）；卫生巾多选 `材质` 按 `selectSanitaryPadMaterials` 全量勾选真实材质组合；`batch_use_recommendation.mjs` 支持直接 `fetch /reuse/sc/product/retail/walle/w/autoFix` 兜底并拦截整果迁果切赠餐具陷阱；清理临时标签页严守 `isTempAuditTabUrl` 白名单。

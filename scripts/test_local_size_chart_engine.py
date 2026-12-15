@@ -359,11 +359,41 @@ def test_cli_render_qnh_and_meituan() -> None:
         assert parsed_inspect["valid"] is False
 
 
+def test_name_and_category_alias_compatibility() -> None:
+    """v1.9.3 regression: callers passing `name` / `categoryName` (instead of `spuName` / `categoryPath`)
+    MUST still classify pants, numeric jeans, socks, swimwear, etc. accurately and NEVER default to tops."""
+    jeans_spec = engine.build_size_chart_spec({
+        "spuId": "990001",
+        "name": "潮男士修身小脚牛仔裤黑色 纯色青少年裤子/条",
+        "categoryName": "",
+        "skus": [{"spec": "腰围30"}, {"spec": "腰围31"}, {"spec": "腰围32"}],
+    })
+    assert jeans_spec["archetype"] == "pants_numeric", f"expected pants_numeric, got {jeans_spec['archetype']}"
+    assert "裤长" in " ".join(jeans_spec["headers"]) and "腰围" in " ".join(jeans_spec["headers"])
+
+    shorts_spec = engine.build_size_chart_spec({
+        "spuId": "990002",
+        "name": "清凉运动短裤女夏天宽松外穿高腰阔腿跑步短裤",
+        "categoryName": "",
+        "skus": [{"spec": "S码/件（100斤以下）"}, {"spec": "M码/件（100-115斤）"}],
+    })
+    assert shorts_spec["archetype"] == "women_pants", f"expected women_pants, got {shorts_spec['archetype']}"
+
+    socks_spec = engine.build_size_chart_spec({
+        "spuId": "990003",
+        "name": "天鹅绒黑色小腿包芯丝透气薄款丝袜/双",
+        "categoryName": "",
+        "skus": [{"spec": "均码"}],
+    })
+    assert socks_spec["archetype"] == "pantyhose", f"expected pantyhose, got {socks_spec['archetype']}"
+
+
 def main() -> int:
     test_decoy_and_valid_ocr_recognition()
     test_evaluate_spu_size_chart_need()
     test_odin_guard_and_all_archetypes()
     test_cli_render_qnh_and_meituan()
+    test_name_and_category_alias_compatibility()
     print(json.dumps({"passed": True, "suite": "local_size_chart_engine"}, ensure_ascii=False))
     return 0
 

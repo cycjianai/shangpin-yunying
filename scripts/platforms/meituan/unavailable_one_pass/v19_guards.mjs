@@ -369,6 +369,8 @@ export function isValidCommercialEan13(code = '') {
  * or kw="黑色" -> "黑色诱惑" on unbranded apparel). Non-generic brands MUST have their full base name
  * appear in the product title (or match explicit `exactBrandKw`), otherwise fall back to `无品牌`.
  */
+const DESCRIPTIVE_NON_BRAND_RE = /^(?:网红|天鹅绒|珠光|太阳帽|休闲|亚克力|纯棉|冰丝|加厚|防晒|新款|韩版|日系|简约|法式|运动|时尚|可爱|复古|欧美|透明|黑色|白色|粉色|灰色|夏季|冬季|男女|一次性|便携|家用|通用|学生|宿舍|蕾丝|雪纺|丝袜|短袜|内衣|内裤|睡衣|泳衣|帽子|手套|口罩)$/;
+
 export function matchStrictBrandSuggestion(list = [], kw = '', title = '', exactBrandKw = '') {
   const isGenericKw = /^(?:无品牌|其他品牌|其他)$/.test(String(kw || '').trim());
   const isExactForced = Boolean(exactBrandKw && String(kw || '').trim() === String(exactBrandKw).trim());
@@ -379,7 +381,21 @@ export function matchStrictBrandSuggestion(list = [], kw = '', title = '', exact
     if (!vBase) return false;
     if (isGenericKw) return v === kw || vBase === kw;
     if (isExactForced && (v === kw || vBase === kw)) return true;
+    if (DESCRIPTIVE_NON_BRAND_RE.test(vBase)) return false;
     return vBase.length >= 2 && tLow.includes(vBase.toLowerCase());
   });
   return hit || (isGenericKw ? (list?.[0] || null) : null);
+}
+
+/**
+ * v1.9.3: Meituan audit image index (`图1..图N`) numbers `mainPics` + `cpv['8']` + `cpv['9']` sequentially.
+ * Maps a 1-based audit reject image index to its actual slot (`main`, `cpv_8`, or `cpv_9`).
+ */
+export function resolveAuditImageSlot(picIndex1Based, mainLen = 0, cpv8Len = 0, cpv9Len = 0) {
+  const idx = Number(picIndex1Based || 0);
+  if (idx <= 0) return null;
+  if (idx <= mainLen) return { slot: 'main', zeroBasedIndex: idx - 1 };
+  if (idx <= mainLen + cpv8Len) return { slot: 'cpv_8', zeroBasedIndex: idx - mainLen - 1 };
+  if (idx <= mainLen + cpv8Len + cpv9Len) return { slot: 'cpv_9', zeroBasedIndex: idx - mainLen - cpv8Len - 1 };
+  return { slot: 'other_cpv', zeroBasedIndex: idx - mainLen - cpv8Len - cpv9Len - 1 };
 }

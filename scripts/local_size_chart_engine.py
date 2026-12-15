@@ -751,8 +751,8 @@ def ensure_at_least_two_sizes(sizes: list[str], table_dict: dict[str, Any], is_m
 
 def build_size_chart_spec(item: dict[str, Any]) -> dict[str, Any]:
     """Build a structured, Odin-safe size-chart specification tailored to category & SKU specs."""
-    name = str(item.get("spuName") or item.get("title") or "")
-    cat = str(item.get("mtCategoryPath") or item.get("categoryPath") or item.get("category") or "")
+    name = str(item.get("spuName") or item.get("spu_name") or item.get("title") or item.get("name") or "")
+    cat = str(item.get("mtCategoryPath") or item.get("categoryPath") or item.get("categoryName") or item.get("category_name") or item.get("category") or "")
     leaf = cat.split(">")[-1].strip() if cat else "服饰"
     skus = item.get("skus") or []
     parsed = parse_skus(name, skus)
@@ -1577,8 +1577,8 @@ def _render_worker(payload: tuple[dict[str, Any], str, str, str]) -> dict[str, A
     receipt = render_size_chart_image(spec, out_path, custom_font_path=custom_font_path)
     return {
         "spuId": spu_id,
-        "spuName": str(item.get("spuName") or item.get("title") or ""),
-        "cat": str(item.get("mtCategoryPath") or item.get("categoryPath") or item.get("category") or ""),
+        "spuName": str(item.get("spuName") or item.get("spu_name") or item.get("title") or item.get("name") or ""),
+        "cat": str(item.get("mtCategoryPath") or item.get("categoryPath") or item.get("categoryName") or item.get("category_name") or item.get("category") or ""),
         "pictureType": 14,
         "pictureTitle": "尺码表",
         "replaceExisting": bool(item.get("replaceExisting", True)),

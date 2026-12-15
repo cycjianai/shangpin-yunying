@@ -69,6 +69,8 @@ def format_change_item(ch, sid, earlier_plans, cat_id_to_name):
         return None
     if f in CPV_CN:
         return CPV_CN[f]
+    if f.startswith("clear_cpv_"):
+        return "清理与当前规格不符的旧辅助图"
     if f == "main_pad":
         return "优化商品主图构图（完整展示商品主体）"
     if f == "main_supp":

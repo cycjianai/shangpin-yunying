@@ -12,6 +12,7 @@ import {
   matchStrictBrandSuggestion,
   parseAttrValueSugList,
   parseWalleProblemsIncludingEmpty,
+  resolveAuditImageSlot,
   resolveMedicalDeviceOverrides,
   selectConcreteAttributeOption,
   selectSanitaryPadMaterials,
@@ -162,4 +163,12 @@ assert.equal(matchStrictBrandSuggestion([{ value: '黑色诱惑' }], '黑色', '
 assert.equal(matchStrictBrandSuggestion([{ value: '苏菲（SOFY）' }], '苏菲', '苏菲 超熟睡420mm夜用卫生巾')?.value, '苏菲（SOFY）');
 assert.equal(matchStrictBrandSuggestion([{ value: '无品牌' }], '无品牌', '海边度假连衣裙')?.value, '无品牌');
 
-console.log(JSON.stringify({ ok: true, suite: 'v19_guards', tests: 52 }));
+// 15. v1.9.3 Descriptive non-brand stop-list & sequential audit image slot mapper
+assert.equal(matchStrictBrandSuggestion([{ value: '天鹅绒' }], '天鹅绒', '天鹅绒黑色小腿包芯丝袜/双'), null);
+assert.equal(matchStrictBrandSuggestion([{ value: '网红' }], '网红', '网红毛线帽女秋冬加绒帽子'), null);
+assert.equal(matchStrictBrandSuggestion([{ value: '亚克力' }], '亚克力', '亚克力透明卤菜凉菜盘'), null);
+assert.deepEqual(resolveAuditImageSlot(4, 2, 1, 1), { slot: 'cpv_9', zeroBasedIndex: 0 });
+assert.deepEqual(resolveAuditImageSlot(3, 2, 2, 0), { slot: 'cpv_8', zeroBasedIndex: 0 });
+assert.deepEqual(resolveAuditImageSlot(4, 4, 1, 2), { slot: 'main', zeroBasedIndex: 3 });
+
+console.log(JSON.stringify({ ok: true, suite: 'v19_guards', tests: 58 }));

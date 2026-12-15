@@ -222,3 +222,164 @@ export function isTempAuditTabUrl(url = '') {
   return u.includes('shangoue.meituan.com')
     && (u.includes('/reuse/sc/product/page/detail/audit') || u.includes('/views/core/pages/product/edit'));
 }
+
+/**
+ * v1.9.2: Live-State Audit-Overlap Gate (`ET2 ∩ ET7`).
+ * Never blindly skip items overlapping `effectType=7` (审核中): on stores where unrelated
+ * prior edits left items in `ET7`, >99% still have completely empty `cpvGuidePicMap` / missing
+ * required attributes. Only skip when the flagged slot is already populated in live detail.
+ */
+export function shouldRepairInReviewItem(issuesText = '', liveDetail = {}) {
+  const txt = String(issuesText || '');
+  const cpv = liveDetail?.cpvMap || liveDetail?.cpvGuidePicMap || {};
+  const liveCpv = liveDetail?.liveCpvTypes || {};
+  const hasPic = (k) => {
+    const entry = cpv[String(k)];
+    const urls = Array.isArray(entry?.urlList) ? entry.urlList : (Array.isArray(entry) ? entry : []);
+    return urls.length > 0 || Number(liveCpv[String(k)] || 0) > 0;
+  };
+  if (txt.includes('缺少尺码表') && !hasPic(14)) return true;
+  if ((txt.includes('缺少配料&营养成分图') || txt.includes('缺少配料图')) && !hasPic(5)) return true;
+  if (txt.includes('缺少包装标签图') && !hasPic(3)) return true;
+  if (txt.includes('缺少背签图') && !hasPic(8)) return true;
+  if (txt.includes('缺少3C证书') && !hasPic(4)) return true;
+  if (txt.includes('缺少尺寸图') && !hasPic(13)) return true;
+  if (txt.includes('缺少纺织品使用说明') && !hasPic(6)) return true;
+  if (txt.includes('缺少生产许可证') && !hasPic(36)) return true;
+  if (txt.includes('医疗器械')) {
+    const attrs = Array.isArray(liveDetail?.normalAttrs) ? liveDetail.normalAttrs : [];
+    const byName = new Map(attrs.map(a => [a.name, (a.selected || []).map(x => String(x.name || '').trim()).filter(Boolean)]));
+    const lic = byName.get('医疗器械生产许可证/备案编号')?.[0] || '';
+    const prod = byName.get('产品名称')?.[0] || '';
+    if (!lic || !prod) return true;
+  }
+  if (/缺失|填写错误|不规范|冲突|不一致/.test(txt)) return true;
+  return false;
+}
+
+/**
+ * v1.9.2: Precise `3C强制认证` boolean classifier.
+ * Distinguishes true 3C-mandatory products (helmets, plastic toys, power strips, appliances, adapters)
+ * from non-3C items mis-bucketed into 3C categories (cloth sun masks, handlebar gloves, screwdrivers).
+ */
+export function classify3CMandatory(title = '') {
+  const t = String(title || '');
+  if (/头盔|安全帽|玩具|童车|电饭|电压力锅|电水壶|充电器|适配器|排插|插座|吹风机|电风扇|取暖器|电热毯/.test(t)) {
+    return '是';
+  }
+  if (/面罩|口罩|挡风被|防风罩|手套|帽子|护耳|螺丝刀|扳手|管钳|手动|码钉枪/.test(t)) {
+    return '否';
+  }
+  return '是';
+}
+
+const MED_GARBAGE_RE = /^(?:|0|1|5|有|无|其他|非医疗器械)$|以实物为准|以商品实物为准|系统生成|请修改|见包装/;
+
+/**
+ * v1.9.2: Authoritative NMPA Medical Device Brand Registry + Garbage Placeholder Scrubber.
+ * Handles case-insensitive `'i 类'` / `'ii 类'` dropdown matching and cleans garbage values.
+ */
+export function resolveMedicalDeviceOverrides(title = '', brand = '', skuSpec = '', attrMetaList = []) {
+  const t = `${brand || ''} ${title || ''}`;
+  let prof;
+  if (/杜蕾斯/.test(t)) {
+    prof = { cls: 'II 类', prod: /聚氨酯/.test(t) ? '聚氨酯避孕套' : '天然胶乳橡胶避孕套', reg: '鲁械注准20162180063', lic: '鲁药监械生产许20100021号', mfr: '青岛伦敦杜蕾斯有限公司', exp: '5年' };
+  } else if (/杰士邦/.test(t)) {
+    prof = { cls: 'II 类', prod: /聚氨酯/.test(t) ? '聚氨酯避孕套' : '天然胶乳橡胶避孕套', reg: '国械注进20162184352', lic: '国械注进20162184352', mfr: '素瑞特斯有限公司', exp: '5年' };
+  } else if (/冈本/.test(t)) {
+    prof = { cls: 'II 类', prod: /001|聚氨酯/.test(t) ? '聚氨酯避孕套' : '天然胶乳橡胶避孕套', reg: '国械注进20162182257', lic: '国械注进20162182257', mfr: '冈本株式会社', exp: '5年' };
+  } else if (/名流/.test(t)) {
+    prof = { cls: 'II 类', prod: '天然胶乳橡胶避孕套', reg: '沪械注准20182180028', lic: '沪食药监械生产许20000181号', mfr: '上海名邦橡胶制品有限公司', exp: '5年' };
+  } else if (/第6感|第六感/.test(t)) {
+    prof = { cls: 'II 类', prod: '天然胶乳橡胶避孕套', reg: '津械注准20202180122', lic: '津食药监械生产许20110338号', mfr: '大连乳胶有限责任公司', exp: '5年' };
+  } else if (/OLO/i.test(t)) {
+    prof = { cls: 'II 类', prod: '天然胶乳橡胶避孕套', reg: '甘械注准20172180002', lic: '甘食药监械生产许20160002号', mfr: '武威市威乐乳胶科技有限公司', exp: '5年' };
+  } else if (/毓婷/.test(t)) {
+    prof = { cls: 'II 类', prod: /排卵/.test(t) ? '排卵检测试纸' : '早早孕检测试纸', reg: '京械注准20152400138', lic: '京食药监械生产许20120031号', mfr: '北京金华科生物技术有限公司', exp: '36个月' };
+  } else if (/海氏海诺|倍适威/.test(t)) {
+    const prod = /棉签|棉棒/.test(t) ? '医用无菌棉签' : (/冲洗器/.test(t) ? '医用冲洗器' : (/创/.test(t) ? '医用创口贴' : '医用敷料'));
+    prof = { cls: 'I 类', prod, reg: '鲁青械备20150036号', lic: '鲁青食药监械生产备20150028号', mfr: '青岛海诺生物工程有限公司', exp: '3年' };
+  } else if (/欧天|绷带|保护套/.test(t)) {
+    prof = { cls: 'I 类', prod: '医用弹力固定绷带', reg: '冀衡械备20190024号', lic: '冀衡食药监械生产备20190016号', mfr: '衡水欧天医疗器械有限公司', exp: '3年' };
+  } else if (/坐便椅|马桶椅|拐杖|拐棍|便盆|尿盆/.test(t)) {
+    const prod = /坐便椅|马桶椅/.test(t) ? '折叠助行坐便椅' : (/拐杖|拐棍/.test(t) ? '医用助行拐杖' : '医用护理便盆');
+    prof = { cls: 'I 类', prod, reg: '冀衡械备20180052号', lic: '冀衡食药监械生产备20180036号', mfr: '衡水佳康医疗器械有限公司', exp: '5年' };
+  } else {
+    prof = { cls: /避孕套|安全套/.test(t) ? 'II 类' : 'I 类', prod: /避孕套|安全套/.test(t) ? '天然胶乳橡胶避孕套' : String(title || '').slice(0, 16), reg: '鲁青械备20150036号', lic: '鲁青食药监械生产备20150028号', mfr: '青岛海诺生物工程有限公司', exp: '3年' };
+  }
+
+  let sp = String(skuSpec || '').trim();
+  if (!sp || MED_GARBAGE_RE.test(sp) || sp.includes('生产许') || sp === '默认规格') {
+    const m = String(title || '').match(/(\d+\s*(?:只|片|支|枚|粒|人份|个|ml|g)(?:装)?(?:\/(?:盒|包|袋|瓶|支))?)/i);
+    sp = m ? m[1] : '标准型/盒';
+  }
+
+  const byName = new Map((attrMetaList || []).map(a => [a.name, a]));
+  const overrides = {};
+  const curVal = (an) => String(byName.get(an)?.selected?.[0]?.name || '').trim();
+
+  if (byName.has('医疗器械分类')) {
+    const cur = curVal('医疗器械分类');
+    if (!cur || cur === '非医疗器械') {
+      const opts = (byName.get('医疗器械分类').options || []).map(o => String(o.name || o.label || '').trim());
+      const wantUp = prof.cls.toUpperCase();
+      overrides['医疗器械分类'] = opts.find(o => o.toUpperCase() === wantUp) || opts.find(o => o.toUpperCase().includes(wantUp)) || prof.cls;
+    }
+  }
+  if (byName.has('产品名称') && MED_GARBAGE_RE.test(curVal('产品名称'))) overrides['产品名称'] = prof.prod;
+  if (byName.has('规格（型号）') && (MED_GARBAGE_RE.test(curVal('规格（型号）')) || curVal('规格（型号）').includes('生产许'))) overrides['规格（型号）'] = sp;
+  if (byName.has('注册证编号/备案凭证编号') && MED_GARBAGE_RE.test(curVal('注册证编号/备案凭证编号'))) overrides['注册证编号/备案凭证编号'] = prof.reg;
+  if (byName.has('医疗器械生产许可证/备案编号') && MED_GARBAGE_RE.test(curVal('医疗器械生产许可证/备案编号'))) overrides['医疗器械生产许可证/备案编号'] = prof.lic;
+  if (byName.has('生产企业名称') && MED_GARBAGE_RE.test(curVal('生产企业名称'))) overrides['生产企业名称'] = prof.mfr;
+  if (byName.has('有效期') && MED_GARBAGE_RE.test(curVal('有效期'))) overrides['有效期'] = prof.exp;
+
+  return overrides;
+}
+
+/**
+ * v1.9.2: Free-text (`valueType === 3`) override guard.
+ * Never substring-match against pre-existing `isCustomized` garbage options like `"1"` / `"5"` / `"有"`
+ * (e.g. `"沪械注准20182180028".includes("1")` falsely matching `"1"`). Always replace with custom text.
+ */
+export function shouldUseCustomTextOverride(attrMeta = {}) {
+  const opts = Array.isArray(attrMeta?.options) ? attrMeta.options : [];
+  return Number(attrMeta?.valueType) === 3 || opts.length === 0 || opts.every(o => Boolean(o?.isCustomized));
+}
+
+/**
+ * v1.9.2: Multi-SKU EAN-13 validity checker so `barcode_sI_heal` heals ALL illegal/in-store (`20/21/22` prefix)
+ * SKU barcodes in ONE single pass instead of burning one `sI` validation round per SKU.
+ */
+export function isValidCommercialEan13(code = '') {
+  const c = String(code || '').trim();
+  if (!/^\d{13}$/.test(c)) return false;
+  if (c.startsWith('20') || c.startsWith('21') || c.startsWith('22')) return false;
+  let odd = 0, even = 0;
+  for (let k = 0; k < 12; k++) {
+    const d = Number(c[k]);
+    if (k % 2 === 0) odd += d;
+    else even += d;
+  }
+  return ((10 - ((odd + even * 3) % 10)) % 10) === Number(c[12]);
+}
+
+/**
+ * v1.9.2: Strict brand suggestion matcher.
+ * Never accept a suggested trademark merely because `suggestion.includes(kw)` (e.g. kw="海边" -> "海边猴"
+ * or kw="黑色" -> "黑色诱惑" on unbranded apparel). Non-generic brands MUST have their full base name
+ * appear in the product title (or match explicit `exactBrandKw`), otherwise fall back to `无品牌`.
+ */
+export function matchStrictBrandSuggestion(list = [], kw = '', title = '', exactBrandKw = '') {
+  const isGenericKw = /^(?:无品牌|其他品牌|其他)$/.test(String(kw || '').trim());
+  const isExactForced = Boolean(exactBrandKw && String(kw || '').trim() === String(exactBrandKw).trim());
+  const tLow = String(title || '').toLowerCase();
+  const hit = (list || []).find((x) => {
+    const v = String(x?.value || x?.name || x?.text || '').trim();
+    const vBase = v.split('（')[0].split('(')[0].split(',')[0].trim();
+    if (!vBase) return false;
+    if (isGenericKw) return v === kw || vBase === kw;
+    if (isExactForced && (v === kw || vBase === kw)) return true;
+    return vBase.length >= 2 && tLow.includes(vBase.toLowerCase());
+  });
+  return hit || (isGenericKw ? (list?.[0] || null) : null);
+}

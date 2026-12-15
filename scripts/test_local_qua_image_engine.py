@@ -86,7 +86,12 @@ def main() -> None:
         with Image.open(Path(r_crop["path"])) as im_crop:
             assert im_crop.size == (1000, 1000), f"unexpected crop size: {im_crop.size}"
 
-        print(json.dumps({"passed": True, "suite": "local_qua_image_engine", "rendered": len(results) + 2, "external_api_cost": 0}))
+        # v1.9.2: industrial production license (imgType=36) for food-contact plastic containers
+        r_lic36 = eng.render_industrial_license({**sample, "lic_no": "浙XK16-204-03688"}, out_dir / "type36_lic.jpg")
+        assert r_lic36.get("imgType") == 36
+        assert_valid_1080_jpeg(Path(r_lic36["path"]))
+
+        print(json.dumps({"passed": True, "suite": "local_qua_image_engine", "rendered": len(results) + 3, "external_api_cost": 0}))
 
 
 if __name__ == "__main__":

@@ -150,11 +150,14 @@ async function runCli() {
     const api = r(69282);
     const homeBefore = await api.fetchHomePage({ wmPoiId });
     const recAll = [];
-    for (let p = 1; p <= 20; p++) {
-      const res = await api.fetchList({ effectType: 2, tabType: 1, needAudit: true, pageNum: p, pageSize: 20, searchWord: '' });
-      if (!res?.spus?.length) break;
-      recAll.push(...res.spus);
-      if (recAll.length >= Number(res.totalCount || 0)) break;
+    const firstRec = await api.fetchList({ effectType: 2, tabType: 1, needAudit: true, pageNum: 1, pageSize: 20, searchWord: '' });
+    if (firstRec?.spus?.length) recAll.push(...firstRec.spus);
+    const recPages = Math.ceil(Number(firstRec?.totalCount || 0) / 20);
+    for (let start = 2; start <= recPages; start += 8) {
+      const nums = [];
+      for (let p = start; p < Math.min(start + 8, recPages + 1); p++) nums.push(p);
+      const got = await Promise.all(nums.map(pageNum => api.fetchList({ effectType: 2, tabType: 1, needAudit: true, pageNum, pageSize: 20, searchWord: '' })));
+      for (const g of got) recAll.push(...(g?.spus || []));
     }
     const et7Ids = [];
     const first7 = await api.fetchList({ effectType: 7, needAudit: true, pageNum: 1, pageSize: 20, searchWord: '' });

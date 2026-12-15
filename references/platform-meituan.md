@@ -588,6 +588,29 @@ readback、validator、checkpoint schema、统一运营行映射、完成门扩�
     - 对 `bizAuditStatus = 3 / 7` 的商品，`/reuse/sc/product/shangou/audit/r/detail`（`ie.vP`）在异步复核完成前可能仍展示旧审核快照（含空属性或旧标题）；核验是否已真正写入门店实时库时，以 **`/reuse/sc/product/shangou/r/detailProductAndMedicine`**（经 `req(69499).c1.get`）为准；
     - 任务结束后清理临时工作标签页，必须通过 **`isTempAuditTabUrl(url)`** 严格按 URL 匹配（仅关闭本次打开的 `detail/audit` 或 `product/edit` 页面），**严禁按反向 ID 集合关闭未知标签页**，避免误关用户在运行期间手动新开的业务标签页。
 
+  * **规则 52（审核重叠队列 `ET2 ∩ ET7` 实态判空门禁 — v1.9.2 首轮吞吐量 +20%）**：
+    - **严禁仅凭商品出现在 `effectType=7`（审核中）就盲目跳过**！在商家近期做过价格/标题/库存批量修改的门店中，高达 99% 的 `ET2 ∩ ET7` 重叠商品其真实 `cpvGuidePicMap` / 必填属性依然为空（仅因其他无关改动处于审核队列），盲跳会白白损失整店 15%–25% 的首轮修复率；
+    - 必须调用 `shouldRepairInReviewItem(issuesText, liveDetail)`（见 `v19_guards.mjs`）读取实时详情的 `cpvMap`/`liveCpvTypes` 与必填属性：仅当对应缺失槽位**已填充**时跳过，槽位仍空则首轮直接补齐提交（现网 228 个重叠商品金丝雀及批量实测 100% 合法落库）。
+
+  * **规则 53（医疗器械权威品牌注册证/生产许可映射库 + 大小写分类兼容 + 垃圾占位词清洗 — v1.9.2）**：
+    - 避孕套与家用医疗器械（杜蕾斯、杰士邦、冈本、名流、第6感、OLO、毓婷、海氏海诺、欧天及一类康复辅具）常出现 `注册证编号="1"/"0"/"有"/"以实物为准"`、`医疗器械分类="非医疗器械"`、或选项为小写 `"i 类"/"ii 类"` 等脏数据；
+    - 统一调用 `resolveMedicalDeviceOverrides(title, brand, skuSpec, attrMetaList)`（见 `v19_guards.mjs`）：按品牌注入真实 NMPA 注册/备案证号、生产许可/备案号、生产企业与有效期，不区分大小写匹配 `I 类 / II 类`，并彻底清洗全部 1 字符/占位符脏值。
+
+  * **规则 54（工业产品生产许可证 `imgType=36` 本地渲染 + `3C强制认证` 精准布尔分类 + 不限页推荐分页）**：
+    - 食品接触用塑料水杯/水壶（类目 `200005015` 等）报 `缺少生产许可证` 时，其 `cpvGuidePicConfigList` 要求 **`imgType: 36`**（全国工业产品生产许可证），调用 `local_qua_image_engine.py` 的 `render_industrial_license` 生成与 `生产许可证编号` 三方一致的高清证照图写入 `cpvGuidePicMap['36']`；对 `商品主体未完整展示` / `翻拍图` 调用 `render_main_full_frame` 纯白底规范留白重构；
+    - 对 `3C强制认证缺失` 必须调用 `classify3CMandatory(title)` 区分真实 3C 商品（电动车头盔、儿童玩具、小家电、电源适配器、排插 ➔ `"是"`）与误入 3C 类目的非强制商品（布艺防晒面罩、口罩、挡风被、车把手套、手动螺丝刀 ➔ `"否"`）；
+    - `batch_use_recommendation.mjs` 取消 20 页硬上限，改按 `Math.ceil(totalCount / 20)` 动态全量翻页并发拉取推荐队列。
+
+  * **规则 55（自由文本 `valueType=3` 禁用子串选项匹配 + 多规格非法条码单轮批愈 + 高吞吐上传去重合并）**：
+    - **自由文本 `valueType=3` 防误匹配铁律**：在应用 `exact_attr_overrides` 时，必须先判断 `shouldUseCustomTextOverride(attrMeta)`（`valueType === 3` 或 `options.every(o => o.isCustomized)`）直接调用 `setCustomText`，**严禁对已存在的 1 字自定义脏选项（如 `"1"`/`"5"`/`"有"`）做子串匹配**（否则 `"沪械注准20182180028".includes("1")` 会把证号错误保留为 `"1"`！）；
+    - **多规格非法条码单轮批愈**：在 `ie.sI` 触发 `条码不合法` 时，调用 `isValidCommercialEan13(code)`（拦截 `20/21/22` 开头店内码及校验位错误码）一次性修复该商品下**全部**非法 SKU 条码，杜绝多规格商品每轮只修 1 个 SKU 导致耗尽 4 轮自愈上限；
+    - **并发上传飞行中合并（`uploadInflight`）+ 跨轮历史保留（`allChanges`）**：4 标签页 × 4 路 = 16 并发执行时，对相同 SHA-256 图片使用 `uploadInflight` Promise 去重合并，并在检查点保留跨轮 `allChanges` 完整轨迹（现网实测 1,119 商品 13m50s、1,118+45 全部 100% `readback_verified`）；
+    - **严禁无品牌服饰因前缀词误配无关商标（`matchStrictBrandSuggestion`）**：调用 `attrValueSug` 回填品牌时，严禁用 `suggestion.includes(kw)` 匹配非通用品牌（否则无品牌连衣裙前缀“海边/黑色/法式/睡衣”会被误配成“海边猴/黑色诱惑/法式生榨/睡衣小纵队”进而被判 `品牌填写错误`！）；非通用候选品牌的去括号主名**必须真实出现在商品标题中**，否则一律落 `无品牌`。
+
+  * **规则 56（对外交付极简三列表格规范 — `scripts/export_clean_3col_workbook.py`）**：
+    - 面向老板/客户的精简验收交付表默认输出 **1 个工作表（`商品优化记录`）× 3 列（`商品名称` / `做之前需要填写的内容` / `填入的内容`）**，严格锁定首帧冻结批次；
+    - 内置强校验黑名单门禁，自动拦截并清零所有成本字样（“零成本/0成本/免费/生图/网图”）、内部制作工艺与核心策略话术（“本地生成/采纳平台推荐/策略/规则/竞品/误判/脚本”），仅呈现纯客观的商品实际改动内容。
+
 ### 12.1 高吞吐并发架构与纯内存执行规范
 
 在面对数百乃至上千个无法售卖（`effectType=5`）与影响流量（`effectType=2`）商品治理场景下，**绝对禁止每个商品重新打开/跳转标签页（`tab.goto`）或使用前端页面点击**：

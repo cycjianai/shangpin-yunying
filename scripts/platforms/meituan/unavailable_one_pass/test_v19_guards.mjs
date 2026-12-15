@@ -3,14 +3,20 @@ import assert from 'node:assert/strict';
 import {
   applySkuSpecWriteback,
   buildShelfLifeOption,
+  classify3CMandatory,
   extractBrandCandidates,
   filterToInitialCohort,
   isStrictGiftAttr,
   isTempAuditTabUrl,
+  isValidCommercialEan13,
+  matchStrictBrandSuggestion,
   parseAttrValueSugList,
   parseWalleProblemsIncludingEmpty,
+  resolveMedicalDeviceOverrides,
   selectConcreteAttributeOption,
   selectSanitaryPadMaterials,
+  shouldRepairInReviewItem,
+  shouldUseCustomTextOverride,
 } from './v19_guards.mjs';
 
 // 1. Strict Rule 35 gift-attribute scoping (must NEVER misfire on non-gift attrs)
@@ -104,4 +110,56 @@ assert.equal(isTempAuditTabUrl('https://shangoue.meituan.com/reuse/sc/product/pa
 assert.equal(isTempAuditTabUrl('https://shangoue.meituan.com/#/reuse/sc/product/views/product/manager/home'), false);
 assert.equal(isTempAuditTabUrl('https://work.1688.com/'), false);
 
-console.log(JSON.stringify({ ok: true, suite: 'v19_guards', tests: 27 }));
+// 10. v1.9.2 Live-state ET2 ∩ ET7 audit-overlap gate
+assert.equal(shouldRepairInReviewItem('商品图片质量差:缺少尺码表', { cpvMap: {} }), true);
+assert.equal(shouldRepairInReviewItem('商品图片质量差:缺少尺码表', { cpvMap: { '14': { urlList: ['http://x/1.jpg'] } } }), false);
+assert.equal(shouldRepairInReviewItem('商品图片质量差:缺少生产许可证', { cpvMap: {} }), true);
+assert.equal(shouldRepairInReviewItem('商品图片质量差:缺少生产许可证', { liveCpvTypes: { '36': 1 } }), false);
+
+// 11. v1.9.2 Precise 3C强制认证 boolean classifier
+assert.equal(classify3CMandatory('电动车头盔（白雪糕妹）国家3C认证'), '是');
+assert.equal(classify3CMandatory('儿童惯性警车玩具仿真警察车模型'), '是');
+assert.equal(classify3CMandatory('秋冬季保暖二合一口罩骑行护耳面罩'), '否');
+assert.equal(classify3CMandatory('电动车手把防晒手套挡风被'), '否');
+assert.equal(classify3CMandatory('螺丝刀 6寸 十字维修工具'), '否');
+
+// 12. v1.9.2 NMPA medical device brand registry & lowercase 'i 类' / garbage scrubbing
+const medAttrs = [
+  { name: '医疗器械分类', options: [{ name: '非医疗器械' }, { name: 'II 类' }, { name: 'I 类' }], selected: [{ name: '非医疗器械' }] },
+  { name: '产品名称', options: [], selected: [] },
+  { name: '规格（型号）', options: [], selected: [] },
+  { name: '注册证编号/备案凭证编号', options: [], selected: [{ name: '1' }] },
+  { name: '医疗器械生产许可证/备案编号', options: [], selected: [] },
+  { name: '生产企业名称', options: [], selected: [{ name: '以实物为准' }] },
+  { name: '有效期', options: [], selected: [{ name: '5' }] },
+];
+const jiss = resolveMedicalDeviceOverrides('杰士邦猫舌颗粒多6只装避孕套/盒', '杰士邦', '', medAttrs);
+assert.equal(jiss['医疗器械分类'], 'II 类');
+assert.equal(jiss['注册证编号/备案凭证编号'], '国械注进20162184352');
+assert.equal(jiss['医疗器械生产许可证/备案编号'], '国械注进20162184352');
+assert.equal(jiss['生产企业名称'], '素瑞特斯有限公司');
+assert.equal(jiss['有效期'], '5年');
+
+const lowerClsAttrs = [
+  { name: '医疗器械分类', options: [{ name: 'i 类' }, { name: 'ii 类' }], selected: [] },
+  { name: '产品名称', options: [], selected: [] },
+  { name: '注册证编号/备案凭证编号', options: [], selected: [{ name: '以实物为准' }] },
+];
+const chair = resolveMedicalDeviceOverrides('折叠靠背坐便椅马桶凳/个', '其他品牌', '1个', lowerClsAttrs);
+assert.equal(chair['医疗器械分类'], 'i 类');
+assert.equal(chair['产品名称'], '折叠助行坐便椅');
+
+// 13. v1.9.2 Free-text valueType=3 override guard & multi-SKU EAN-13 validator
+assert.equal(shouldUseCustomTextOverride({ valueType: 3, options: [{ name: '1', isCustomized: true }] }), true);
+assert.equal(shouldUseCustomTextOverride({ valueType: 1, options: [{ name: 'I 类', isCustomized: false }] }), false);
+assert.equal(isValidCommercialEan13('2080371065325'), false); // in-store 20x prefix rejected
+assert.equal(isValidCommercialEan13('6901234567892'), true);
+assert.equal(isValidCommercialEan13('6901234567890'), false); // bad check digit
+
+// 14. v1.9.2 Strict brand suggestion guard (never match "海边" -> "海边猴" or "黑色" -> "黑色诱惑")
+assert.equal(matchStrictBrandSuggestion([{ value: '海边猴' }], '海边', '海边度假超仙气质长款吊带连衣裙'), null);
+assert.equal(matchStrictBrandSuggestion([{ value: '黑色诱惑' }], '黑色', '黑色冰丝防晒袖套夏季薄款/双'), null);
+assert.equal(matchStrictBrandSuggestion([{ value: '苏菲（SOFY）' }], '苏菲', '苏菲 超熟睡420mm夜用卫生巾')?.value, '苏菲（SOFY）');
+assert.equal(matchStrictBrandSuggestion([{ value: '无品牌' }], '无品牌', '海边度假连衣裙')?.value, '无品牌');
+
+console.log(JSON.stringify({ ok: true, suite: 'v19_guards', tests: 52 }));

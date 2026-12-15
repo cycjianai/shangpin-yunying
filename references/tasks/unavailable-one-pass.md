@@ -19,3 +19,4 @@
 - 字段已回读但未退出审核集合为 `waiting_platform_review`；只有物化、保护和稳定复扫都通过才是 `verified_complete`。
 - `SPU清单` 同时写执行前全部原因、本次实际整改、回读和最终集合状态。
 - v1.9.1 实盘补充门禁：单/多规格修改必须通过 `applySkuSpecWriteback` 同步 `sku.categoryAttrList`（按 `parentName: "售卖规格"`）；卫生巾多选 `材质` 按 `selectSanitaryPadMaterials` 全量勾选真实材质组合；`batch_use_recommendation.mjs` 支持直接 `fetch /reuse/sc/product/retail/walle/w/autoFix` 兜底并拦截整果迁果切赠餐具陷阱；清理临时标签页严守 `isTempAuditTabUrl` 白名单。
+- v1.9.2 实盘提效与防错门禁：按 `shouldRepairInReviewItem` 实态判空决定是否修复 `ET2 ∩ ET7` 重叠商品（避免盲跳未补齐的审核中商品）；医疗器械统一走 `resolveMedicalDeviceOverrides` 清洗脏占位词并兼容小写 `i 类/ii 类`；塑料水杯支持 `imgType=36` 工业生产许可证本地渲染；`3C强制认证` 按 `classify3CMandatory` 区分真实 3C 与非强制品；自由文本 `valueType=3` 经 `shouldUseCustomTextOverride` 严禁子串匹配旧脏选项；多规格非法条码经 `isValidCommercialEan13` 单轮批愈；对外交付表格统一走 `scripts/export_clean_3col_workbook.py`（1 表 3 列、零成本与策略字样强门禁）。

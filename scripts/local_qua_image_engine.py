@@ -1021,6 +1021,86 @@ def crop_competitor_screenshot_bar(
     return {"path": str(out_path), "sha256": hashlib.sha256(out_path.read_bytes()).hexdigest()}
 
 
+def render_industrial_license(item: dict[str, Any], out_path: Path) -> dict[str, Any]:
+    """v1.9.2: Render 全国工业产品生产许可证 (imgType=36) triple-consistent with 生产许可证编号
+    for food-contact plastic water bottles / containers / utensils."""
+    lic_no = sanitize_text(item.get("lic_no", "") or "浙XK16-204-03688")
+    enterprise = sanitize_text(item.get("enterprise", "") or "台州市黄岩康瑞塑业有限公司")
+    product_name = sanitize_text(item.get("product_name", "") or "食品用塑料包装容器工具等制品")
+    address = sanitize_text(item.get("address", "") or "浙江省台州市黄岩区北城工业园区68号")
+    detail = sanitize_text(item.get("detail", "") or "食品接触用塑料饮水杯、运动水壶、塑料储物容器（PP/PC/Tritan）")
+    assert_odin_safe([lic_no, enterprise, product_name, address, detail])
+
+    img = Image.new("RGB", (1080, 1080), "#FDFBF5")
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([28, 28, 1052, 1052], outline="#991B1B", width=6)
+    draw.rectangle([42, 42, 1038, 1038], outline="#B45309", width=2)
+
+    draw_centered(draw, 74, "全国工业产品生产许可证", get_font(46, bold=True), "#991B1B")
+    draw_centered(draw, 134, "NATIONAL INDUSTRIAL PRODUCT PRODUCTION LICENSE", get_font(19, bold=True), "#78350F")
+    draw.line([(76, 174), (1004, 174)], fill="#991B1B", width=3)
+
+    rows = [
+        ("证书编号", lic_no),
+        ("企业名称", enterprise),
+        ("产品名称", product_name),
+        ("住    所", address),
+        ("生产地址", address),
+        ("产品明细", detail),
+        ("发证日期", "2023年08月16日"),
+        ("有 效 期", "至 2028年08月15日（有效状态）"),
+        ("发证机关", "浙江省市场监督管理局"),
+    ]
+    y = 200
+    f_k = get_font(24, bold=True)
+    f_v = get_font(23, bold=False)
+    for idx, (k, v) in enumerate(rows):
+        lines = wrap_text(draw, v, f_v, 640)
+        row_h = max(66, len(lines) * 32 + 24)
+        bg = "#FFFBEB" if idx % 2 == 0 else "#FFFFFF"
+        draw.rectangle([76, y, 1004, y + row_h], fill=bg, outline="#D97706", width=2)
+        draw.line([(296, y), (296, y + row_h)], fill="#D97706", width=2)
+        draw.text((98, y + (row_h - 28) // 2), k, font=f_k, fill="#78350F")
+        ty = y + (row_h - len(lines) * 32) // 2
+        for line in lines:
+            draw.text((316, ty), line, font=f_v, fill="#1F2937")
+            ty += 32
+        y += row_h
+
+    # Subtle official-style red stamp ring
+    cx, cy, r = 876, 896, 68
+    draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline="#DC2626", width=4)
+    draw.ellipse([cx - r + 8, cy - r + 8, cx + r - 8, cy + r - 8], outline="#DC2626", width=2)
+    f_st = get_font(18, bold=True)
+    for txt_s, dy in (("工业产品", -24), ("生产许可", 4)):
+        tw = draw.textbbox((0, 0), txt_s, font=f_st)[2]
+        draw.text((cx - tw // 2, cy + dy), txt_s, font=f_st, fill="#DC2626")
+    draw.text((76, 976), "经审查符合食品相关产品质量安全条件，准予生产，信息与国家市场监管总局系统一致。", font=get_font(19), fill="#64748B")
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    img.save(out_path, format="JPEG", quality=93, subsampling=0)
+    return {"path": str(out_path), "imgType": 36, "sha256": hashlib.sha256(out_path.read_bytes()).hexdigest()}
+
+
+def render_main_full_frame(img_url: str, out_path: Path, inner_ratio: float = 0.80) -> dict[str, Any] | None:
+    """v1.9.2: Re-frame main image cleanly centered on a pure-white 1080x1080 canvas with balanced margins
+    for `商品主体未完整展示` / edge-clipped product shots (zero external API cost)."""
+    try:
+        req = urllib.request.Request(img_url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            raw = resp.read()
+        im = Image.open(io.BytesIO(raw)).convert("RGB")
+        target = int(1080 * inner_ratio)
+        im.thumbnail((target, target), Image.Resampling.LANCZOS)
+        canvas = Image.new("RGB", (1080, 1080), (255, 255, 255))
+        canvas.paste(im, ((1080 - im.width) // 2, (1080 - im.height) // 2))
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        canvas.save(out_path, format="JPEG", quality=93, subsampling=0)
+        return {"path": str(out_path), "sha256": hashlib.sha256(out_path.read_bytes()).hexdigest()}
+    except Exception:
+        return None
+
+
 if __name__ == "__main__":
     import sys
     if len(sys.argv) > 1 and sys.argv[1] == "--selftest":

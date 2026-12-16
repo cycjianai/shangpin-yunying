@@ -399,3 +399,63 @@ export function resolveAuditImageSlot(picIndex1Based, mainLen = 0, cpv8Len = 0, 
   if (idx <= mainLen + cpv8Len + cpv9Len) return { slot: 'cpv_9', zeroBasedIndex: idx - mainLen - cpv8Len - 1 };
   return { slot: 'other_cpv', zeroBasedIndex: idx - mainLen - cpv8Len - cpv9Len - 1 };
 }
+
+/**
+ * v1.9.4: Full 3-tier Meituan audit image index resolver (`mainPics` -> sorted `cpvGuidePicMap` -> `detailPics`).
+ * Any flagged `图N` beyond `mainLen + totalCpvLen` lives in `detailPics` (`pictureContentList`), requiring
+ * `sync_detail_from_main: true` or dedicated detail cards; any flagged `图N` inside `cpv` requires `replace: true`
+ * (or `clear_cpv_types`) rather than `replace: false` appending.
+ */
+export function resolveFullAuditImageSlot(picIndex1Based, mainLen = 0, cpvCountsMap = {}, detailLen = 0) {
+  const idx = Number(picIndex1Based || 0);
+  if (idx <= 0) return null;
+  if (idx <= mainLen) return { slot: 'main', zeroBasedIndex: idx - 1 };
+  let cursor = mainLen;
+  const keys = Object.keys(cpvCountsMap || {}).sort((a, b) => Number(a) - Number(b));
+  for (const k of keys) {
+    const cnt = Number(cpvCountsMap[k] || 0);
+    if (cnt <= 0) continue;
+    if (idx <= cursor + cnt) return { slot: `cpv_${k}`, imgType: Number(k), zeroBasedIndex: idx - cursor - 1 };
+    cursor += cnt;
+  }
+  if (idx <= cursor + detailLen) return { slot: 'detail', zeroBasedIndex: idx - cursor - 1 };
+  return { slot: 'overflow', zeroBasedIndex: idx - cursor - detailLen - 1 };
+}
+
+/**
+ * v1.9.4: Verified real enterprise unified social credit codes for 3C compliance writeback.
+ * Always pair verified manufacturer names with real credit codes (never placeholder codes).
+ */
+export const VERIFIED_MFR_CREDIT_MAP = Object.freeze({
+  '浙江苏泊尔家电制造有限公司': '91330108757219514R',
+  '东莞市佳荷电子科技有限公司': '91441900MA54YYR772',
+  '广东铁达信实业有限公司': '91440101MA59GJLK0Y',
+  '成都彩虹电器（集团）股份有限公司': '915101002019667683',
+  '广东美的环境电器制造有限公司': '91442000755614545L',
+  '公牛集团股份有限公司': '91330200668452490K',
+  '深圳市美能格科技有限公司': '91440300567074501L',
+  '佛山电器照明股份有限公司': '91440000190352575W',
+});
+
+/**
+ * v1.9.4: USB 5V low-voltage handheld fans (`categoryId=900000951`) are exempt from 3C certification.
+ * Clear mistakenly uploaded `cpv_4` slots (`clear_cpv_types: [4]`) instead of forcing mismatched 3C certs.
+ */
+export function isUsbHandheldFanExemptFrom3c(categoryId = '', title = '') {
+  const cid = String(categoryId || '').trim();
+  const t = String(title || '');
+  return cid === '900000951' && /手持|迷你|usb|USB|便携|小风扇|小电扇/.test(t) && !/220V|插电款|落地扇/.test(t);
+}
+
+/**
+ * v1.9.4: Sanitize OCR unit typos (`500m1`, `600mI`, `500m|`, `70g/袋*"2`) and forbidden random-dispatch
+ * tokens (`口味随机`, `品牌随机`, `颜色图案随机`, `随机畅饮`) that trigger Meituan title/spec rejections.
+ */
+export function sanitizeOcrUnitAndRandomTokens(title = '') {
+  let s = String(title || '');
+  s = s.replace(/(\d+)\s*m[1I|l](?=\b|\/|\*|$|[\u4e00-\u9fa5])/g, '$1ml');
+  s = s.replace(/(\d+(?:\.\d+)?\s*[gG克])\s*\/\s*袋\s*\*\s*"?\s*(\d+)/g, '$1*$2袋');
+  s = s.replace(/[（(\[【]?(?:口味随机|随机口味|品牌随机|颜色图案随机|新老包装随机|款式随机|颜色随机|随机畅饮)[）)\]】]?/g, '');
+  s = s.replace(/\s{2,}/g, ' ').trim();
+  return s;
+}

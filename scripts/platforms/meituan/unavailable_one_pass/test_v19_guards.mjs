@@ -8,16 +8,20 @@ import {
   filterToInitialCohort,
   isStrictGiftAttr,
   isTempAuditTabUrl,
+  isUsbHandheldFanExemptFrom3c,
   isValidCommercialEan13,
   matchStrictBrandSuggestion,
   parseAttrValueSugList,
   parseWalleProblemsIncludingEmpty,
   resolveAuditImageSlot,
+  resolveFullAuditImageSlot,
   resolveMedicalDeviceOverrides,
+  sanitizeOcrUnitAndRandomTokens,
   selectConcreteAttributeOption,
   selectSanitaryPadMaterials,
   shouldRepairInReviewItem,
   shouldUseCustomTextOverride,
+  VERIFIED_MFR_CREDIT_MAP,
 } from './v19_guards.mjs';
 
 // 1. Strict Rule 35 gift-attribute scoping (must NEVER misfire on non-gift attrs)
@@ -171,4 +175,20 @@ assert.deepEqual(resolveAuditImageSlot(4, 2, 1, 1), { slot: 'cpv_9', zeroBasedIn
 assert.deepEqual(resolveAuditImageSlot(3, 2, 2, 0), { slot: 'cpv_8', zeroBasedIndex: 0 });
 assert.deepEqual(resolveAuditImageSlot(4, 4, 1, 2), { slot: 'main', zeroBasedIndex: 3 });
 
-console.log(JSON.stringify({ ok: true, suite: 'v19_guards', tests: 58 }));
+// 16. v1.9.4 Full 3-tier audit image slot resolver (main -> cpv -> detail), real 3C credit map, USB fan 3C exemption, OCR typo & random sanitizer
+assert.deepEqual(resolveFullAuditImageSlot(5, 4, {}, 1), { slot: 'detail', zeroBasedIndex: 0 });
+assert.deepEqual(resolveFullAuditImageSlot(3, 1, { '5': 1 }, 10), { slot: 'detail', zeroBasedIndex: 0 });
+assert.deepEqual(resolveFullAuditImageSlot(6, 5, { '3': 1, '4': 1, '13': 1 }, 2), { slot: 'cpv_3', imgType: 3, zeroBasedIndex: 0 });
+assert.deepEqual(resolveFullAuditImageSlot(7, 3, { '3': 1, '4': 1, '13': 2 }, 5), { slot: 'cpv_13', imgType: 13, zeroBasedIndex: 1 });
+assert.equal(VERIFIED_MFR_CREDIT_MAP['浙江苏泊尔家电制造有限公司'], '91330108757219514R');
+assert.equal(VERIFIED_MFR_CREDIT_MAP['东莞市佳荷电子科技有限公司'], '91441900MA54YYR772');
+assert.equal(VERIFIED_MFR_CREDIT_MAP['广东铁达信实业有限公司'], '91440101MA59GJLK0Y');
+assert.equal(VERIFIED_MFR_CREDIT_MAP['成都彩虹电器（集团）股份有限公司'], '915101002019667683');
+assert.equal(VERIFIED_MFR_CREDIT_MAP['广东美的环境电器制造有限公司'], '91442000755614545L');
+assert.equal(isUsbHandheldFanExemptFrom3c('900000951', '优选 手持电风扇 USB充电桌面小电扇'), true);
+assert.equal(isUsbHandheldFanExemptFrom3c('900000952', '京选电风扇家用宿舍落地扇16寸'), false);
+assert.equal(sanitizeOcrUnitAndRandomTokens('脉动 维生素饮料 口味随机 600mI/瓶'), '脉动 维生素饮料 600ml/瓶');
+assert.equal(sanitizeOcrUnitAndRandomTokens('农夫山泉茶兀 口味随机 茶饮料500m|/瓶'), '农夫山泉茶兀 茶饮料500ml/瓶');
+assert.equal(sanitizeOcrUnitAndRandomTokens('乐事 青柠味原切马铃薯片 70g/袋*"2'), '乐事 青柠味原切马铃薯片 70g*2袋');
+
+console.log(JSON.stringify({ ok: true, suite: 'v19_guards', tests: 72 }));

@@ -17,12 +17,15 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-export function isGiftAffirmativeRecommendation(recommendItems = [], productName = '') {
+export function isGiftAffirmativeRecommendation(recommendItems = [], productName = '', options = {}) {
   const recJson = JSON.stringify(recommendItems || []);
   const directGift = /赠品|礼袋|礼盒|赠杯子|赠开瓶器|赠吸管|提供礼赠包装|赠餐具/.test(recJson)
     && !/无|不|普通|环保|非/.test(recJson);
   if (directGift) return true;
-  // v1.9.1 guard: prevent moving whole fresh fruit into cut-fruit category (which mandates 赠餐具!)
+  // v1.9.6: when allowCategoryRecsWithFollowup is true, category recommendations into 鲜果切/果拼
+  // are accepted via autoFix and immediately followed up by filling required attrs (leaving 赠餐具 blank).
+  if (options.allowCategoryRecsWithFollowup) return false;
+  // v1.9.1 guard: prevent moving whole fresh fruit into cut-fruit category unless follow-up attr fill is enabled
   const isWholeFruit = /整果|鲜果|现摘|梨子|火龙果|苹果|脐橙|蜜柚|猕猴桃/.test(String(productName || ''))
     && !/果切|果拼|果捞|切块|切好/.test(String(productName || ''));
   const movesToCutFruit = /果切|果拼|果捞/.test(recJson);
@@ -34,12 +37,15 @@ export function filterSafeRecommendationSpus(recList = [], options = {}) {
     ? new Set([...options.frozenCohortIds].map(String))
     : null;
   const inReviewSet = new Set([...(options.inReviewIds || [])].map(String));
+  const includeInReview = Boolean(options.includeInReview);
+  const allowCategoryRecsWithFollowup = Boolean(options.allowCategoryRecsWithFollowup);
 
   const safeIds = [];
   const skippedOutOfCohort = [];
   const skippedInReview = [];
   const skippedGiftRisk = [];
   const skippedNotAutoFixable = [];
+  const categoryFollowupIds = [];
 
   for (const row of recList || []) {
     const idStr = String(row?.id ?? row?.spuId ?? '');
@@ -53,20 +59,24 @@ export function filterSafeRecommendationSpus(recList = [], options = {}) {
       skippedOutOfCohort.push(idStr);
       continue;
     }
-    if (inReviewSet.has(idStr)) {
+    if (!includeInReview && inReviewSet.has(idStr)) {
       skippedInReview.push(idStr);
       continue;
     }
     const recs = row?.walleProblemItemDetail?.recommendItems || [];
-    if (isGiftAffirmativeRecommendation(recs, row?.name || '')) {
+    if (isGiftAffirmativeRecommendation(recs, row?.name || '', { allowCategoryRecsWithFollowup })) {
       skippedGiftRisk.push({ spu_id: idStr, name: row?.name || '', recs });
       continue;
+    }
+    if (recs.some(r => Number(r?.code) === 3 || String(r?.name || '').includes('类目'))) {
+      categoryFollowupIds.push(Number(idStr));
     }
     safeIds.push(Number(idStr));
   }
 
   return {
     safeIds,
+    categoryFollowupIds,
     skippedOutOfCohort,
     skippedInReview,
     skippedGiftRisk,

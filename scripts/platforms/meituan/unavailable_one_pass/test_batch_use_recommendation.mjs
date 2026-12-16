@@ -76,4 +76,26 @@ assert.deepEqual(res.skippedNotAutoFixable, ['1006']);
 
 assert.deepEqual(chunkIds([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
 
-console.log(JSON.stringify({ ok: true, suite: 'batch_use_recommendation', tests: 9 }));
+// v1.9.6: includeInReview + allowCategoryRecsWithFollowup mode for recurring cron / multi-pass cleanup
+const recurringRes = filterSafeRecommendationSpus(
+  [
+    ...sampleList,
+    {
+      id: 1007,
+      name: '【新鲜水果】本地红心火龙果整果 约200g',
+      autoFixType: 2,
+      walleProblemItemDetail: { recommendItems: [{ code: 3, name: '商品类目', value: '水果>果切/果捞>鲜果切/果拼' }] },
+    },
+  ],
+  {
+    frozenCohortIds: ['1001', '1002', '1003', '1004', '1007'],
+    inReviewIds: ['1002'],
+    includeInReview: true,
+    allowCategoryRecsWithFollowup: true,
+  },
+);
+assert.deepEqual(recurringRes.safeIds, [1001, 1002, 1004, 1007]);
+assert.deepEqual(recurringRes.categoryFollowupIds, [1002, 1007]);
+assert.equal(recurringRes.skippedGiftRisk.length, 1);
+
+console.log(JSON.stringify({ ok: true, suite: 'batch_use_recommendation', tests: 12 }));

@@ -459,3 +459,77 @@ export function sanitizeOcrUnitAndRandomTokens(title = '') {
   s = s.replace(/\s{2,}/g, ' ').trim();
   return s;
 }
+
+/**
+ * v1.9.5: Sanitary-pad surface material discriminator.
+ * NEVER combine `/棉柔|纯棉|柔棉/` into a single `.find()` regex: on cotton-feel pads (`丝薄棉柔`,
+ * `亲肤棉柔`, `纤巧棉柔`), Meituan's option list orders `纯棉` ahead of `棉柔`, causing wrong
+ * selection and `类目属性：填写错误（材质）` rejections. Only pick `纯棉` when explicitly pure cotton.
+ */
+export function selectSanitarySurfaceOption(title = '', options = []) {
+  const lbl = (o) => String(o?.name ?? o?.label ?? o?.value ?? '').trim();
+  const t = String(title || '');
+  const isPureCotton = /(?:100%纯棉|纯棉|全棉|有机棉|海岛棉)/.test(t) && !/丝薄棉柔|亲肤棉柔|纤巧棉柔|棉柔表层|轻透薄棉柔/.test(t);
+  if (isPureCotton) {
+    return (options || []).find(o => /^纯棉$|纯棉|全棉/.test(lbl(o))) || null;
+  }
+  if (/干爽网面|网面|瞬吸网/.test(t)) {
+    return (options || []).find(o => /干爽网面|网面/.test(lbl(o))) || null;
+  }
+  return (options || []).find(o => /^棉柔$|棉柔|柔棉/.test(lbl(o))) || null;
+}
+
+/**
+ * v1.9.5: X-Ray parser for `ie.vP().auditRejectInfo.rejectReason`.
+ * `fetchList` only exposes vague labels (`商品图片:与商品名称描述不符`), whereas `audit/r/detail`
+ * returns exact 1-based offending image numbers (`图2与标题不一致`) and explicit attribute value
+ * suggestions (`建议“口味”改为“可乐味”`).
+ */
+export function parseXRayAuditRejectInfo(rejectReason = '') {
+  const text = String(rejectReason || '');
+  const picIndices = [];
+  const picSet = new Set();
+  for (const m of text.matchAll(/图\s*(\d{1,2})\s*(?:与标题不一致|不符合|展示|显示|中)/g)) {
+    const n = Number(m[1]);
+    if (n > 0 && !picSet.has(n)) {
+      picSet.add(n);
+      picIndices.push(n);
+    }
+  }
+  const suggestedAttrs = {};
+  for (const m of text.matchAll(/[“"「]([^”"」]{1,20})[”"」]\s*改为\s*[“"「]([^”"」]{1,40})[”"」]/g)) {
+    const k = m[1].trim();
+    const v = m[2].trim();
+    if (k && v) suggestedAttrs[k] = v;
+  }
+  return { picIndices, suggestedAttrs };
+}
+
+/**
+ * v1.9.5: Safe targeted media-index pruner for `mainPics` and `detailPics`.
+ * Protects `main[0]` by default unless `allowRemoveMain0` is explicitly true AND at least one
+ * clean replacement remains in `mainPics` (e.g. promoting a verified packaging photo).
+ */
+export function pruneConflictingMediaIndices(mainPics = [], detailPics = [], opts = {}) {
+  const rmMain = new Set((opts.removeMainIndices || []).map(Number));
+  const rmDetail = new Set((opts.removeDetailIndices || []).map(Number));
+  const allowMain0 = Boolean(opts.allowRemoveMain0);
+  const keptMain = (mainPics || []).filter((_, idx) => (!allowMain0 && idx === 0) || !rmMain.has(idx));
+  const finalMain = keptMain.length >= 1 ? keptMain : (mainPics || []).slice(0, 1);
+  const finalDetail = (detailPics || []).filter((_, idx) => !rmDetail.has(idx));
+  return { mainPics: finalMain, detailPics: finalDetail };
+}
+
+/**
+ * v1.9.5: Purge SPUs whose official platform category recommendations (`autoFixType=2`) were
+ * accepted from static `category_migration_map.json`, preventing later executor runs from
+ * reverting the item back to its stale category.
+ */
+export function purgeAcceptedRecsFromCatMap(catMap = {}, acceptedSpuIds = []) {
+  const drop = new Set((acceptedSpuIds || []).map(String));
+  const next = {};
+  for (const [k, v] of Object.entries(catMap || {})) {
+    if (!drop.has(String(k))) next[k] = v;
+  }
+  return next;
+}

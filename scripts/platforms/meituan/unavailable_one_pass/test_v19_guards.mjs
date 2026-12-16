@@ -13,12 +13,16 @@ import {
   matchStrictBrandSuggestion,
   parseAttrValueSugList,
   parseWalleProblemsIncludingEmpty,
+  parseXRayAuditRejectInfo,
+  pruneConflictingMediaIndices,
+  purgeAcceptedRecsFromCatMap,
   resolveAuditImageSlot,
   resolveFullAuditImageSlot,
   resolveMedicalDeviceOverrides,
   sanitizeOcrUnitAndRandomTokens,
   selectConcreteAttributeOption,
   selectSanitaryPadMaterials,
+  selectSanitarySurfaceOption,
   shouldRepairInReviewItem,
   shouldUseCustomTextOverride,
   VERIFIED_MFR_CREDIT_MAP,
@@ -191,4 +195,26 @@ assert.equal(sanitizeOcrUnitAndRandomTokens('脉动 维生素饮料 口味随机
 assert.equal(sanitizeOcrUnitAndRandomTokens('农夫山泉茶兀 口味随机 茶饮料500m|/瓶'), '农夫山泉茶兀 茶饮料500ml/瓶');
 assert.equal(sanitizeOcrUnitAndRandomTokens('乐事 青柠味原切马铃薯片 70g/袋*"2'), '乐事 青柠味原切马铃薯片 70g*2袋');
 
-console.log(JSON.stringify({ ok: true, suite: 'v19_guards', tests: 72 }));
+// 17. v1.9.5 Cotton-feel vs pure-cotton guard, X-ray auditRejectInfo parser, targeted media pruner, official rec catMap purger
+const surfaceOpts = [{ name: '纯棉' }, { name: '干爽网面' }, { name: '棉柔' }, { name: '蚕丝' }];
+assert.equal(selectSanitarySurfaceOption('【高洁丝】放肆睡350mm丝薄棉柔夜用卫生巾5片/包', surfaceOpts)?.name, '棉柔');
+assert.equal(selectSanitarySurfaceOption('花王乐而雅 零触感超丝特薄亲肤棉柔卫生巾 240mm', surfaceOpts)?.name, '棉柔');
+assert.equal(selectSanitarySurfaceOption('七度空间 少女新超薄100%纯棉日用卫生巾 245mm', surfaceOpts)?.name, '纯棉');
+assert.equal(selectSanitarySurfaceOption('护舒宝 干爽网面瞬吸卫生巾 240mm', surfaceOpts)?.name, '干爽网面');
+
+const xr = parseXRayAuditRejectInfo('1.商品图片与商品名称不符（图2与标题不一致,【标题描述为乌龙茶，但图片显示产品为绿茶】图5展示500ml）；2.建议“商品类别”改为“乌龙茶”，“是否含糖”改为“0蔗糖”，“品牌”改为“农夫山泉,东方树叶”');
+assert.deepEqual(xr.picIndices, [2, 5]);
+assert.deepEqual(xr.suggestedAttrs, { '商品类别': '乌龙茶', '是否含糖': '0蔗糖', '品牌': '农夫山泉,东方树叶' });
+
+const pr1 = pruneConflictingMediaIndices(['m0', 'm1', 'm2'], ['d0', 'd1', 'd2'], { removeMainIndices: [0, 2], removeDetailIndices: [1] });
+assert.deepEqual(pr1.mainPics, ['m0', 'm1']); // main[0] protected by default
+assert.deepEqual(pr1.detailPics, ['d0', 'd2']);
+const pr2 = pruneConflictingMediaIndices(['m0_bad318ml', 'm1_good500ml'], ['d0'], { removeMainIndices: [0], allowRemoveMain0: true });
+assert.deepEqual(pr2.mainPics, ['m1_good500ml']); // main[0] safely dropped when replacement exists
+const pr3 = pruneConflictingMediaIndices(['m0_only'], [], { removeMainIndices: [0], allowRemoveMain0: true });
+assert.deepEqual(pr3.mainPics, ['m0_only']); // never empties mainPics
+
+const purged = purgeAcceptedRecsFromCatMap({ '29128845402': { id: 200005239 }, '29120000001': { id: 200001382 } }, ['29128845402']);
+assert.deepEqual(purged, { '29120000001': { id: 200001382 } });
+
+console.log(JSON.stringify({ ok: true, suite: 'v19_guards', tests: 83 }));

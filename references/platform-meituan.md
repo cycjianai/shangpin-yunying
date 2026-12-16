@@ -628,6 +628,15 @@ readback、validator、checkpoint schema、统一运营行映射、完成门扩�
     - **USB 5V 手持小风扇豁免（`isUsbHandheldFanExemptFrom3c`）**：叶子类目 `900000951` 的 USB 充电便携小风扇不属于 3C 强制范围，若历史误传 `cpv_4`（如电动自行车证书）应直接 `clear_cpv_types: [4]` 清空而非强填错类证书；
     - **标题 OCR 单位错字与随机发货词清洗（`sanitizeOcrUnitAndRandomTokens`）**：自动修正 `500m1` / `600mI` / `500m|` ➔ `ml`、`70g/袋*"2` ➔ `70g*2袋`，彻底清除 `口味随机` / `品牌随机` / `颜色图案随机` / `新老包装随机` / `随机畅饮` 违规词；对 `ET5` 提交后在 `walle/list` 的异步核验，优先比对 `auditInfo.composeAuditSubmitTime` 确认已进入最新复审周期。
 
+  * **规则 61（透视级驳回明细直读 `auditRejectInfo.rejectReason` + 精准删图与详情救主图 — v1.9.5）**：
+    - **禁止只看列表页笼统原因盲修**：`fetchList` 往往仅返回笼统的「商品图片:与商品名称不符」或「商品名称:含违规信息」；逐条复修前必须通过 `ie.vP`（`audit/r/detail`）读取完整 `auditRejectInfo.rejectReason`，并用 `parseXRayAuditRejectInfo` 解析出精确的 `图N` 冲突序号（如 `图6移动电源`/`图5 500ml`/`图2绿茶`）以及平台直接给出的建议属性值（`建议“商品类别”改为“乌龙茶”`）；
+    - **精准按索引剔图与“从详情救主图”**：执行器同时支持 `remove_main_indices`（可配合 `allow_remove_main_0: true` 安全替掉错规格主图 1）、`remove_detail_indices` 与 `sync_detail_from_main: true`（见 `pruneConflictingMediaIndices`）；当首图出现规格/水印冲突但详情图中存在真实对应规格包装实拍图时，优先从详情图救出干净包装实拍图替换主图，既挽救商品又严守不改价、不改售卖数量的红线；
+    - **食饮配料表严禁套用跨品类模板**：生成或替换 `cpv_5`（配料&营养成分图）时，必须严格匹配真实食品品类（如含乳饮料须含乳粉与钙/维D、豆干素食须零反式脂肪且为大豆配料、膨化虾条严禁误套茶饮料配料），否则会被奥丁审图判定图文不符。
+
+  * **规则 62（卫品「棉柔 vs 纯棉」防错选正则 + 官方推荐类目防旧迁移表回滚 — v1.9.5）**：
+    - **严禁把 `棉柔` 与 `纯棉` 合并在单条正则里匹配**：平台选项列表中「纯棉」常排在「棉柔」之前，若对“丝薄棉柔/亲肤棉柔/纤巧棉柔”卫生巾用 `/棉柔|纯棉|柔棉/` 搜索选项会误选中「纯棉」导致反复驳回 `材质填写错误`；必须使用 `selectSanitarySurfaceOption` 严格区分纯棉款（`100%纯棉/纯棉/全棉`）与棉柔款（仅匹配 `/^棉柔$|棉柔|柔棉/`）；
+    - **采纳官方类目推荐后必须同步清理静态迁移表**：凡已通过官方推荐（`autoFixType=2`）修正类目的商品，必须调用 `purgeAcceptedRecsFromCatMap` 从本地 `category_migration_map.json` 移除对应 SPU，防止后续复修批次把它重新覆盖回旧类目；回读校验同步核对 `nameMatchesPlan` 防止 `bizAuditStatus=3` 场景下标题静默回弹。
+
 ### 12.1 高吞吐并发架构与纯内存执行规范
 
 在面对数百乃至上千个无法售卖（`effectType=5`）与影响流量（`effectType=2`）商品治理场景下，**绝对禁止每个商品重新打开/跳转标签页（`tab.goto`）或使用前端页面点击**：

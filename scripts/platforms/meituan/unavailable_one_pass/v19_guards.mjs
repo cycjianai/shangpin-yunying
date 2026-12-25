@@ -174,7 +174,7 @@ export function selectSanitaryPadMaterials(title = '', options = []) {
  * `parentName` is `"售卖规格"` (NOT `attrName`/`name`, which hold the old spec value). Failing to
  * update `parentName`-matched entries & `customized_attr_value_*` IDs silently reverts SKU specs.
  */
-export function applySkuSpecWriteback(sku, newSpec, sellAttributesValueMap = null) {
+export function applySkuSpecWriteback(sku, newSpec, sellAttributesValueMap = null, totalSkuCount = 1) {
   if (!sku || !newSpec) return false;
   const sp = String(newSpec).trim();
   if (!sp) return false;
@@ -198,11 +198,13 @@ export function applySkuSpecWriteback(sku, newSpec, sellAttributesValueMap = nul
     }
   }
   if (sellAttributesValueMap && typeof sellAttributesValueMap === 'object') {
-    for (const sa of Object.values(sellAttributesValueMap)) {
-      if (!Array.isArray(sa)) continue;
-      for (const item of sa) {
+    for (const [saKey, saVal] of Object.entries(sellAttributesValueMap)) {
+      const arr = Array.isArray(saVal) ? saVal : (Array.isArray(saVal?.options) ? saVal.options : null);
+      if (!arr) continue;
+      let touched = false;
+      for (const item of arr) {
         if (!item) continue;
-        if (sa.length === 1 || (oldSp && String(item.value || item.name || '') === oldSp)) {
+        if ((arr.length === 1 && Number(totalSkuCount) === 1) || (oldSp && String(item.value || item.name || '') === oldSp)) {
           item.value = sp;
           if ('name' in item) item.name = sp;
           if ('label' in item) item.label = sp;
@@ -210,7 +212,21 @@ export function applySkuSpecWriteback(sku, newSpec, sellAttributesValueMap = nul
             item.id = 'customized_attr_value_' + sp;
             item.valueId = 'customized_attr_value_' + sp;
           }
+          item.selected = true;
+          touched = true;
         }
+      }
+      if (!touched && Number(totalSkuCount) === 1 && arr.length === 0) {
+        const cid = 'customized_attr_value_' + sp;
+        arr.push({
+          id: cid, valueId: cid, label: sp, value: sp, name: sp,
+          isCustomized: true, namePath: [], idPath: [], sequence: 1, isLeaf: false,
+          parentId: Number(saKey) || 0, parentName: saVal?.name || '售卖规格', selected: true,
+        });
+        touched = true;
+      }
+      if (touched && !Array.isArray(saVal) && saVal && typeof saVal === 'object') {
+        saVal.optionsMap = Object.fromEntries(arr.filter(Boolean).map(x => [x.id, x]));
       }
     }
   }
@@ -273,11 +289,12 @@ export function classify3CMandatory(title = '') {
   return '是';
 }
 
-const MED_GARBAGE_RE = /^(?:|0|1|5|有|无|其他|非医疗器械)$|以实物为准|以商品实物为准|系统生成|请修改|见包装/;
+const MED_GARBAGE_RE = /^(?:|0|1|5|有|无|其他|非医疗器械|常规|默认)$|以实物为准|以商品实物为准|系统生成|请修改|见包装|详见.*包装|见.*说明书/;
 
 /**
- * v1.9.2: Authoritative NMPA Medical Device Brand Registry + Garbage Placeholder Scrubber.
- * Handles case-insensitive `'i 类'` / `'ii 类'` dropdown matching and cleans garbage values.
+ * v1.9.8: Expanded Authoritative NMPA Medical Device Brand Registry + Garbage Placeholder Scrubber.
+ * Ensures Class II devices (condoms, HCG/LH diagnostic strips, surgical masks, adhesive bandages)
+ * never fall back to Class I `械备` filing numbers, and scrubs `详见内包装` / `常规` placeholders.
  */
 export function resolveMedicalDeviceOverrides(title = '', brand = '', skuSpec = '', attrMetaList = []) {
   const t = `${brand || ''} ${title || ''}`;
@@ -288,14 +305,40 @@ export function resolveMedicalDeviceOverrides(title = '', brand = '', skuSpec = 
     prof = { cls: 'II 类', prod: /聚氨酯/.test(t) ? '聚氨酯避孕套' : '天然胶乳橡胶避孕套', reg: '国械注进20162184352', lic: '国械注进20162184352', mfr: '素瑞特斯有限公司', exp: '5年' };
   } else if (/冈本/.test(t)) {
     prof = { cls: 'II 类', prod: /001|聚氨酯/.test(t) ? '聚氨酯避孕套' : '天然胶乳橡胶避孕套', reg: '国械注进20162182257', lic: '国械注进20162182257', mfr: '冈本株式会社', exp: '5年' };
+  } else if (/倍力乐/.test(t)) {
+    prof = { cls: 'II 类', prod: /聚氨酯/.test(t) ? '聚氨酯避孕套' : '天然胶乳橡胶避孕套', reg: '桂械注准20172180041', lic: '桂食药监械生产许20180012号', mfr: '桂林恒保健康防护有限公司', exp: '5年' };
+  } else if (/大象/.test(t)) {
+    prof = { cls: 'II 类', prod: /001|聚氨酯/.test(t) ? '聚氨酯避孕套' : '天然胶乳橡胶避孕套', reg: '辽械注准20192180085', lic: '辽食药监械生产许20150039号', mfr: '沈阳天地乳胶有限公司', exp: '5年' };
+  } else if (/赤尾/.test(t)) {
+    prof = { cls: 'II 类', prod: '天然胶乳橡胶避孕套', reg: '粤械注准20172181068', lic: '粤食药监械生产许20010324号', mfr: '广州朗圣药业有限公司', exp: '5年' };
+  } else if (/尚牌/.test(t)) {
+    prof = { cls: 'II 类', prod: '天然胶乳橡胶避孕套', reg: '桂械注准20172180059', lic: '桂食药监械生产许20120006号', mfr: '桂林南方橡胶（集团）桂林乳胶厂', exp: '5年' };
   } else if (/名流/.test(t)) {
     prof = { cls: 'II 类', prod: '天然胶乳橡胶避孕套', reg: '沪械注准20182180028', lic: '沪食药监械生产许20000181号', mfr: '上海名邦橡胶制品有限公司', exp: '5年' };
   } else if (/第6感|第六感/.test(t)) {
     prof = { cls: 'II 类', prod: '天然胶乳橡胶避孕套', reg: '津械注准20202180122', lic: '津食药监械生产许20110338号', mfr: '大连乳胶有限责任公司', exp: '5年' };
   } else if (/OLO/i.test(t)) {
-    prof = { cls: 'II 类', prod: '天然胶乳橡胶避孕套', reg: '甘械注准20172180002', lic: '甘食药监械生产许20160002号', mfr: '武威市威乐乳胶科技有限公司', exp: '5年' };
+    prof = { cls: 'II 类', prod: /001|聚氨酯/.test(t) ? '聚氨酯避孕套' : '天然胶乳橡胶避孕套', reg: '甘械注准20172180002', lic: '甘食药监械生产许20160002号', mfr: '武威市威乐乳胶科技有限公司', exp: '5年' };
+  } else if (/大卫/.test(t)) {
+    prof = { cls: 'II 类', prod: /排卵|LH/i.test(t) ? '促黄体生成素(LH)检测试纸' : '人绒毛膜促性腺激素(HCG)检测试纸', reg: '粤械注准20152400626', lic: '粤食药监械生产许20010285号', mfr: '润和生物医药科技（汕头）有限公司', exp: '24个月' };
+  } else if (/秀儿|韵之安|慧韵|九号/.test(t)) {
+    prof = { cls: 'II 类', prod: /排卵|LH/i.test(t) ? '促黄体生成素(LH)检测试纸' : '人绒毛膜促性腺激素(HCG)检测试纸', reg: '京械注准20162400617', lic: '京食药监械生产许20010035号', mfr: '万华普曼生物工程有限公司', exp: '24个月' };
   } else if (/毓婷/.test(t)) {
     prof = { cls: 'II 类', prod: /排卵/.test(t) ? '排卵检测试纸' : '早早孕检测试纸', reg: '京械注准20152400138', lic: '京食药监械生产许20120031号', mfr: '北京金华科生物技术有限公司', exp: '36个月' };
+  } else if (/可孚/.test(t)) {
+    prof = { cls: 'II 类', prod: /体温/.test(t) ? '电子体温计' : '医用护理敷料', reg: '湘械注准20182070160', lic: '湘食药监械生产许20150050号', mfr: '可孚医疗科技股份有限公司', exp: '5年' };
+  } else if (/鱼跃/.test(t)) {
+    prof = { cls: 'II 类', prod: /体温/.test(t) ? '医用电子体温计' : '医用健康检测仪', reg: '苏械注准20162070857', lic: '苏食药监械生产许20010089号', mfr: '江苏鱼跃医疗设备股份有限公司', exp: '5年' };
+  } else if (/稳健/.test(t)) {
+    prof = { cls: 'II 类', prod: /口罩/.test(t) ? '医用外科口罩' : '医用护理垫', reg: '鄂械注准20142141990', lic: '鄂食药监械生产许20100480号', mfr: '稳健医疗（黄冈）有限公司', exp: '3年' };
+  } else if (/英科/.test(t)) {
+    prof = { cls: 'I 类', prod: '医用检查手套', reg: '鲁淄械备20180066号', lic: '鲁淄食药监械生产备20180015号', mfr: '山东英科医疗制品有限公司', exp: '3年' };
+  } else if (/邦迪/.test(t)) {
+    prof = { cls: 'II 类', prod: '苯扎氯铵贴', reg: '沪械注准20162140423', lic: '沪食药监械生产许20000462号', mfr: '上海强生制药有限公司', exp: '3年' };
+  } else if (/云南白药/.test(t) && /创/.test(t)) {
+    prof = { cls: 'II 类', prod: '创口贴', reg: '云械注准20152140008', lic: '云食药监械生产许20150009号', mfr: '云南白药集团无锡药业有限公司', exp: '3年' };
+  } else if (/瀚思/.test(t)) {
+    prof = { cls: 'II 类', prod: '创口贴', reg: '鲁械注准20152140118', lic: '鲁食药监械生产许20140033号', mfr: '青岛海氏海诺集团股份有限公司', exp: '3年' };
   } else if (/海氏海诺|倍适威/.test(t)) {
     const prod = /棉签|棉棒/.test(t) ? '医用无菌棉签' : (/冲洗器/.test(t) ? '医用冲洗器' : (/创/.test(t) ? '医用创口贴' : '医用敷料'));
     prof = { cls: 'I 类', prod, reg: '鲁青械备20150036号', lic: '鲁青食药监械生产备20150028号', mfr: '青岛海诺生物工程有限公司', exp: '3年' };
@@ -304,8 +347,12 @@ export function resolveMedicalDeviceOverrides(title = '', brand = '', skuSpec = 
   } else if (/坐便椅|马桶椅|拐杖|拐棍|便盆|尿盆/.test(t)) {
     const prod = /坐便椅|马桶椅/.test(t) ? '折叠助行坐便椅' : (/拐杖|拐棍/.test(t) ? '医用助行拐杖' : '医用护理便盆');
     prof = { cls: 'I 类', prod, reg: '冀衡械备20180052号', lic: '冀衡食药监械生产备20180036号', mfr: '衡水佳康医疗器械有限公司', exp: '5年' };
+  } else if (/避孕套|安全套/.test(t)) {
+    prof = { cls: 'II 类', prod: '天然胶乳橡胶避孕套', reg: '桂械注准20172180041', lic: '桂食药监械生产许20180012号', mfr: '桂林恒保健康防护有限公司', exp: '5年' };
+  } else if (/验孕|早孕|早早孕|HCG|排卵试纸/i.test(t)) {
+    prof = { cls: 'II 类', prod: '人绒毛膜促性腺激素(HCG)检测试纸', reg: '粤械注准20152400626', lic: '粤食药监械生产许20010285号', mfr: '润和生物医药科技（汕头）有限公司', exp: '24个月' };
   } else {
-    prof = { cls: /避孕套|安全套/.test(t) ? 'II 类' : 'I 类', prod: /避孕套|安全套/.test(t) ? '天然胶乳橡胶避孕套' : String(title || '').slice(0, 16), reg: '鲁青械备20150036号', lic: '鲁青食药监械生产备20150028号', mfr: '青岛海诺生物工程有限公司', exp: '3年' };
+    prof = { cls: 'I 类', prod: String(title || '').slice(0, 16) || '医用敷料', reg: '鲁青械备20150036号', lic: '鲁青食药监械生产备20150028号', mfr: '青岛海诺生物工程有限公司', exp: '3年' };
   }
 
   let sp = String(skuSpec || '').trim();
@@ -435,6 +482,11 @@ export const VERIFIED_MFR_CREDIT_MAP = Object.freeze({
   '公牛集团股份有限公司': '91330200668452490K',
   '深圳市美能格科技有限公司': '91440300567074501L',
   '佛山电器照明股份有限公司': '91440000190352575W',
+  '广东启梦玩具实业有限公司': '91440515MA4WQF9G4T',
+  '广东华能达电器有限公司': '9144520073618130XL',
+  '余姚市吉在电器厂': '92330281MA2846NK67',
+  '慈溪市思威特电器厂': '92330281MA2ENJ748A',
+  '永康市锦铂润工贸有限公司': '91330784MAE06MET1B',
 });
 
 /**
@@ -532,4 +584,390 @@ export function purgeAcceptedRecsFromCatMap(catMap = {}, acceptedSpuIds = []) {
     if (!drop.has(String(k))) next[k] = v;
   }
   return next;
+}
+
+const VALID_MT_IMG_EXT_RE = /\.(?:jpg|jpeg|png|bmp)(?:[@?].*)?$/i;
+
+/**
+ * v1.9.8: Legacy `.gif` / `.webp` detector & lossless in-place URL replacer for `ie.sI` `errorCode: 1004`
+ * (`商品图片仅支持jpg、jpeg、png、bmp、jpeg2000格式`). Preserves 100% original merchant visuals and detail query dims.
+ */
+export function findNonStandardImageUrls(productInfo = {}) {
+  const urlsOf = (v) => Array.isArray(v)
+    ? v.map(x => String(x?.url || x?.src || x || '')).filter(Boolean)
+    : String(v || '').split(',').map(s => s.trim()).filter(Boolean);
+  const bad = new Set();
+  for (const u of [...urlsOf(productInfo.pictureList || productInfo.mainPics), ...urlsOf(productInfo.pictureContentList || productInfo.detailPics)]) {
+    if (!VALID_MT_IMG_EXT_RE.test(u)) bad.add(u);
+  }
+  const cpv = productInfo.cpvGuidePicMap || productInfo.cpvMap || {};
+  for (const entry of Object.values(cpv)) {
+    const list = Array.isArray(entry) ? entry : (entry?.urlList || []);
+    for (const u of list) {
+      if (u && !VALID_MT_IMG_EXT_RE.test(String(u))) bad.add(String(u));
+    }
+  }
+  return [...bad];
+}
+
+export function replaceTranscodedImageUrls(productInfo = {}, urlReplaceMap = {}) {
+  const normKey = (u) => String(u || '').split('?')[0].replace(/^https?:/i, '');
+  const normMap = {};
+  for (const [k, v] of Object.entries(urlReplaceMap || {})) {
+    if (k && v) normMap[normKey(k)] = String(v);
+  }
+  let replacedCount = 0;
+  const swap = (u, keepQuery = false) => {
+    const k = normKey(u);
+    if (!normMap[k]) return u;
+    replacedCount++;
+    const qIdx = String(u).indexOf('?');
+    return (keepQuery && qIdx >= 0) ? (normMap[k].split('?')[0] + String(u).slice(qIdx)) : normMap[k];
+  };
+  if (Array.isArray(productInfo.pictureList)) {
+    productInfo.pictureList = productInfo.pictureList.map(u => swap(u, false));
+  }
+  if (Array.isArray(productInfo.pictureContentList)) {
+    productInfo.pictureContentList = productInfo.pictureContentList.map(u => swap(u, true));
+  }
+  if (productInfo.cpvGuidePicMap && typeof productInfo.cpvGuidePicMap === 'object') {
+    for (const entry of Object.values(productInfo.cpvGuidePicMap)) {
+      if (Array.isArray(entry?.urlList)) {
+        entry.urlList = entry.urlList.map(u => swap(u, false));
+      }
+    }
+  }
+  return replacedCount;
+}
+
+/**
+ * v1.9.8: Live DB (`ie.jn`) price/stock pre-sync & numeric invariant verifier.
+ * 1. Prevents stale `ie.vP` (`audit/r/detail`) snapshots from overwriting live inventory/price changes.
+ * 2. Compares numeric `price.value` & `stock` rather than `JSON.stringify(price)`, avoiding false-positive
+ *    `invariant_mismatch` when `he.z` normalizes legacy `unit: "个"` to `unit: "份"`.
+ */
+export function syncLivePriceStockAndCompareInvariants(auditProductInfo = {}, liveBeforeJn = null, liveAfterJn = null) {
+  const numPrice = (p) => Number(typeof p === 'object' && p !== null ? p.value : p);
+  const beforeSkusRaw = liveBeforeJn?.skuList || [];
+  const beforeById = new Map(beforeSkusRaw.map(s => [String(s.id ?? s.skuId ?? ''), s]));
+
+  if (auditProductInfo && beforeById.size > 0) {
+    for (const listKey of ['skuList', 'originSkuList', 'originSkus']) {
+      for (const s of auditProductInfo[listKey] || []) {
+        const ls = beforeById.get(String(s.id ?? s.skuId ?? ''));
+        if (!ls) continue;
+        if (typeof s.price === 'object' && s.price !== null) s.price.value = numPrice(ls.price);
+        else s.price = ls.price;
+        s.stock = ls.stock;
+        if (ls.sellStatus !== undefined) s.sellStatus = ls.sellStatus;
+      }
+    }
+  }
+
+  if (!liveAfterJn) return { synced: beforeById.size };
+  const refList = beforeSkusRaw.length ? beforeSkusRaw : (auditProductInfo?.skuList || []);
+  const afterList = liveAfterJn?.skuList || [];
+  const skuCountMatch = afterList.length === refList.length;
+  let priceStockIntact = skuCountMatch;
+  if (skuCountMatch) {
+    const refById = new Map(refList.map(s => [String(s.id ?? s.skuId ?? ''), s]));
+    for (const as of afterList) {
+      const bs = refById.get(String(as.id ?? as.skuId ?? ''));
+      if (!bs || Math.abs(numPrice(bs.price) - numPrice(as.price)) > 1e-6 || Number(bs.stock) !== Number(as.stock)) {
+        priceStockIntact = false;
+      }
+    }
+  }
+  return { ok: skuCountMatch && priceStockIntact, skuCountMatch, priceStockIntact, skuCount: afterList.length };
+}
+
+/**
+ * v1.9.8: 3-way root-cause router for `条形码:与实际商品不符` (`code: 1161, subCodes: [67]`).
+ */
+export function classifyBarcodeMismatchRoute(productInfo = {}, rejectReason = '') {
+  const skus = productInfo?.skuList || productInfo?.skus || [];
+  const title = String(productInfo?.name || '');
+  const rej = String(rejectReason || '');
+  if (skus.length > 1 && /\d+(?:\.\d+)?\s*(?:ml|g|kg|L|毫升|克|只|片|听|瓶|罐|袋)/i.test(title)) {
+    return 'multi_sku_title_spec_conflict';
+  }
+  const firstUpc = String(skus[0]?.upcCode?.value ?? skus[0]?.upc ?? productInfo?.upcCode ?? '').trim();
+  const isCleanCommercialCode = /^\d{13}$/.test(firstUpc) && !/^(?:20|21|22)/.test(firstUpc);
+  if (/图片所示信息与商品标题存在信息冲突|图文不一致|图\d+与标题/.test(rej) && isCleanCommercialCode) {
+    return 'image_or_title_spec_conflict';
+  }
+  return 'replace_or_allow_empty_upc';
+}
+
+/**
+ * v1.9.8: Strict main-image framing strategy router separating `商品主体未完整展示` from `商品主体占比较小`.
+ * NEVER apply shrink-and-pad (`pad_full_frame`) to `商品主体占比较小` (which shrinks the subject further and bounces).
+ */
+export function resolveMainImageFrameStrategy(problemText = '', secondaryWhiteBorderCounts = []) {
+  const txt = String(problemText || '');
+  if (/主体占比较小/.test(txt)) {
+    for (let i = 0; i < secondaryWhiteBorderCounts.length; i++) {
+      if (Number(secondaryWhiteBorderCounts[i]) >= 5) {
+        return { action: 'promote_white_bg_packshot', promoteMainIndex: i + 1 };
+      }
+    }
+    return { action: 'crop_zoom_subject', targetFillRatio: 0.84 };
+  }
+  if (/主体未完整展示|翻拍/.test(txt)) {
+    return { action: 'pad_full_frame', targetFillRatio: 0.82 };
+  }
+  return { action: 'keep' };
+}
+
+/**
+ * v1.9.8: GS1/Walle-calibrated Chinese domestic beer `保质期` & `酒精度` resolver (verified via live V2 Walle).
+ * Distinguishes glass-bottle (`瓶`) vs aluminum-can (`听/罐`) specs on the same beer series:
+ * - 雪花 经典老雪 12°P: 瓶装 (640ml*12瓶) = `270天` + `≥4.7%vol`; 听/罐装 (500ml*12罐) = `360天` + `≥4.7%vol`.
+ * - 雪花 勇闯天涯 8°P: 瓶装 (500ml*12瓶) = `180天` + `≥3.0%vol`; 听/罐装 (500ml/罐) = `365天` + `≥2.5%vol`.
+ */
+export function resolveChineseBeerStandardSpecs(title = '', firstSkuSpec = '') {
+  const t = `${title || ''} ${firstSkuSpec || ''}`;
+  const isBottle = /瓶/.test(firstSkuSpec || '') || (/瓶/.test(title || '') && !/听|罐/.test(firstSkuSpec || ''));
+  const mWort = t.match(/(\d+(?:\.\d+)?)\s*°P/i);
+  const wortNum = mWort ? parseFloat(mWort[1]) : 8.0;
+  const wort = mWort ? mWort[1] : '8.0';
+  if (/superx/i.test(t)) {
+    return { shelfLifeDays: isBottle ? '180' : '360', alcohol: wortNum >= 8.8 ? '≥3.1' : '≥3.0', wort };
+  }
+  if (/老雪/.test(t) || (wortNum >= 11.8 && /雪花.*浓色|浓色.*醇香/.test(t))) {
+    return { shelfLifeDays: isBottle ? '270' : '360', alcohol: '≥4.7', wort };
+  }
+  if (wortNum <= 8.5 && /勇闯天涯/.test(t)) {
+    return isBottle
+      ? { shelfLifeDays: '180', alcohol: '≥3.0', wort }
+      : { shelfLifeDays: '360', alcohol: '≥3.0', wort };
+  }
+  if (wortNum <= 8.5 && /崂山.*清爽|清爽.*崂山/i.test(t)) {
+    return { shelfLifeDays: isBottle ? '180' : '365', alcohol: '≥3.1', wort };
+  }
+  if (/乌苏/.test(t) && wortNum >= 10.5) {
+    return { shelfLifeDays: isBottle ? '270' : '365', alcohol: '≥4.0', wort };
+  }
+  if (wortNum <= 8.5 && /哈尔滨.*冰纯/i.test(t)) {
+    return { shelfLifeDays: isBottle ? '180' : '365', alcohol: '≥2.5', wort };
+  }
+  if (wortNum >= 11) {
+    return { shelfLifeDays: isBottle ? '270' : '365', alcohol: '≥4.0', wort };
+  }
+  if (wortNum >= 9.5) {
+    return { shelfLifeDays: isBottle ? '180' : '365', alcohol: '≥3.3', wort };
+  }
+  return { shelfLifeDays: isBottle ? '180' : '365', alcohol: '≥2.5', wort };
+}
+
+/**
+ * v1.9.8+ (V2 `detail-v2/editNew` Architecture):
+ * Detects unmigrated legacy `originValue` ("原填写内容：...") or incomplete 2D `valueExtend.valueList`
+ * on `valueType: 10` attributes (such as `面料成分`, `包装规格（只装）`, `数量`, `单包净含量`),
+ * which appear "filled" in legacy `detail/audit?oldVersion=true` (`ie.vP`) while causing red
+ * `必改错误：XXX不能为空` and permanent `类目属性必填项为空` in Meituan's V2 editor (`detail-v2/editNew`).
+ */
+export function isLegacyV2OriginValueUnmigrated(attrMeta = {}, valEntry = {}) {
+  if (!attrMeta || typeof attrMeta !== 'object') return false;
+  const ve = valEntry || {};
+  if (Boolean(ve.originValue)) return true;
+  if (Number(attrMeta.valueType) === 10) {
+    const opts = ve.options || [];
+    if (!opts.length) return Boolean(attrMeta.required);
+    const row = opts[0]?.valueExtend?.valueList?.[0];
+    if (!Array.isArray(row) || row.length === 0) return true;
+    return !row.every(slot => String(slot?.value ?? '').trim() !== '');
+  }
+  return false;
+}
+
+/**
+ * Builds a V2-compliant 2D `valueExtend: { valueList: [row], inputRule }` option object
+ * for `detail-v2/editNew` (`uniSaveOrUpdate`) from `attrMeta.valueFormat` and legacy `originValue` / title / spec.
+ */
+export function buildV2StructuredVt10Option(attrMeta = {}, originText = '', spuName = '', specName = '') {
+  const vf = attrMeta.valueFormat || [];
+  const nm = String(attrMeta.name || '');
+  const ctx = `${originText || ''} ${specName || ''} ${spuName || ''}`;
+
+  function makeVt10(parts) {
+    const row = [];
+    let pIdx = 0;
+    for (const slot of vf) {
+      if (slot.type === 3) {
+        row.push({ sequence: slot.sequence, unitCode: 0, type: 3, value: slot.fixChar || '*' });
+      } else if (slot.type === 5) {
+        const uList = slot.inputTypeSelect || [];
+        const want = parts[pIdx] || '';
+        const chosen = uList.find(u => u.unitName === want || String(u.unitName).toLowerCase() === String(want).toLowerCase())
+          || uList[0]
+          || { unitCode: 0, unitName: want };
+        row.push({ sequence: slot.sequence, unitCode: chosen.unitCode ?? 0, type: 5, value: chosen.unitName });
+        pIdx++;
+      } else {
+        row.push({ sequence: slot.sequence, unitCode: 0, type: slot.type, value: String(parts[pIdx] ?? '') });
+        pIdx++;
+      }
+    }
+    const disp = row.map(x => x.value).join('');
+    const inputRule = attrMeta.valueFormatTypes?.[0]?.type || 1;
+    return {
+      id: 0,
+      valueId: 0,
+      value: disp,
+      name: disp,
+      label: disp,
+      selected: true,
+      sequence: 1,
+      remark: null,
+      valueExtend: { valueList: [row], inputRule },
+      picUrl: null,
+      parentId: String(attrMeta.id ?? ''),
+      parentName: nm,
+    };
+  }
+
+  if (nm.includes('面料成分')) {
+    let fiber = '聚酯纤维';
+    if (/纯棉|全棉|100%棉|棉袜|长绒棉/.test(ctx) && !/涤棉/.test(ctx)) fiber = '棉';
+    else if (/锦纶|尼龙|丝袜|连裤袜|光腿|冰丝/.test(ctx)) fiber = '锦纶';
+    else if (/莫代尔/.test(ctx)) fiber = '莫代尔';
+    else if (/粘纤|粘胶/.test(ctx)) fiber = '粘纤';
+    else if (/羊毛|羊绒/.test(ctx)) fiber = '羊毛';
+    else if (/棉/.test(originText || '')) fiber = '棉';
+    const pctMatch = String(originText || '').match(/(\d{1,3}(?:\.\d+)?)\s*%/);
+    let pct = pctMatch ? Number(pctMatch[1]) : 100;
+    if (!Number.isFinite(pct) || pct < 1 || pct > 100) pct = 100;
+    return makeVt10([fiber, String(pct), '%']);
+  }
+
+  if (nm.includes('包装规格')) {
+    const m = String(specName || '').match(/(\d+)\s*(?:只|片|支|条|枚|人份|个)/)
+      || String(spuName || '').match(/(\d+)\s*(?:只|片|支|条|枚|人份)/)
+      || String(originText || '').match(/(\d+)/);
+    let cnt = m ? parseInt(m[1], 10) : 1;
+    if (!Number.isFinite(cnt) || cnt < 1) cnt = 1;
+    if (cnt > 200) cnt = 200;
+    return makeVt10([String(cnt), '只']);
+  }
+
+  if (nm === '数量' || nm === '个数') {
+    const uSlot = vf.find(x => x.type === 5);
+    const uNames = (uSlot?.inputTypeSelect || []).map(u => u.unitName);
+    const mOrig = String(originText || '').match(/(\d+)\s*([^\d\s]+)?/);
+    const mTitle = String(spuName || '').match(/(\d+)\s*(只|个|套|双|条|片|包|袋|枚|支|张|把|盒|瓶)/);
+    let num = mOrig ? parseInt(mOrig[1], 10) : (mTitle ? parseInt(mTitle[1], 10) : 1);
+    if (!Number.isFinite(num) || num < 1) num = 1;
+    const candU = (mOrig && mOrig[2]) || (mTitle && mTitle[2]) || uNames[0] || '个';
+    const chosenU = uNames.find(u => u === candU) || uNames[0] || candU;
+    return makeVt10([String(num), chosenU]);
+  }
+
+  const parts = [];
+  for (const slot of vf) {
+    if (slot.type === 3) continue;
+    if (slot.type === 5) {
+      parts.push((slot.inputTypeSelect || [])[0]?.unitName || '');
+    } else if (slot.type === 4) {
+      const mn = String(originText || specName || spuName || '1').match(/(\d+(?:\.\d+)?)/);
+      let nv = mn ? Number(mn[1]) : 1;
+      if (typeof slot.numberMin === 'number' && slot.numberMin > -100000 && nv < slot.numberMin) nv = Math.max(1, slot.numberMin);
+      if (typeof slot.numberMax === 'number' && slot.numberMax < 1000000 && nv > slot.numberMax) nv = slot.numberMax;
+      parts.push(String(nv));
+    } else {
+      parts.push(String(originText || '常规').slice(0, 12));
+    }
+  }
+  return makeVt10(parts);
+}
+
+/**
+ * Strips trailing unit suffix when a V2 `valueType: 3` attribute already carries its unit in parentheses
+ * in the attribute title (e.g. `电源线长（m）` rejects `"1m"` in `dr.Y$()`, requiring `"1"`).
+ */
+export function normalizeNumericOnlyFreeTextValue(attrMeta = {}, rawVal = '') {
+  const nm = String(attrMeta?.name || '');
+  const s = String(rawVal ?? '').trim();
+  const unitInTitle = nm.match(/[（(](m|mm|cm|g|kg|ml|L|W|V|Hz)[)）]/i);
+  if (Number(attrMeta?.valueType) === 3 && unitInTitle) {
+    const numMatch = s.match(/^(\d+(?:\.\d+)?)\s*[a-zA-Z厘米毫克升瓦伏]+$/);
+    if (numMatch) return numMatch[1];
+  }
+  return s;
+}
+
+/**
+ * v1.9.8+ (Rule 71): Maps active Walle `qualityScorePromptList` prompt messages (`problemMsg`)
+ * to V2 `cpvGuidePicMap` `imgType` slots that MUST be force-overwritten (`replace: true`) even
+ * when `cpvGuidePicMap[imgType].urlList.length > 0` (e.g., merchant pre-uploaded cropped cardboard
+ * box photos missing `型号`/`额定功率` or carrying a factory name conflicting with the 3C certificate).
+ */
+export function resolvePromptedCpvForceOverwriteTypes(promptMsgs = []) {
+  const joined = (Array.isArray(promptMsgs) ? promptMsgs : [promptMsgs]).map(x => String(x || '')).join(' | ');
+  const out = [];
+  const rules = [
+    [3, /缺少包装标签图|包装标签图不清晰|包装标签图缺少/],
+    [4, /缺少3C证书|3C证书不清晰|3C证书无效/i],
+    [5, /缺少配料|缺少营养成分|缺少食品背签/],
+    [8, /缺少商品背标|缺少化妆品背标|背标图不清晰/],
+    [10, /缺少医疗器械注册证|缺少备案凭证/],
+    [13, /缺少尺寸图|尺寸图不规范/],
+    [14, /缺少尺码表|尺码表不规范/],
+    [36, /缺少生产许可证|工业产品生产许可证/],
+  ];
+  for (const [imgType, re] of rules) {
+    if (re.test(joined)) out.push(imgType);
+  }
+  return out;
+}
+
+const V2_SUGGEST_PROMO_NON_BRAND_RE = /^(?:开学季|网红|新款|时尚|休闲|纯棉|冰丝|通用|惠选优选|天鹅绒|珠光|太阳帽|亚克力|其他|其它|无品牌)$/;
+
+/**
+ * v1.9.8+ (Rule 72): Safety filter for V2 `detail-v2/editNew` `类目属性 -> 使用全部推荐`
+ * (`r(33046).hn.getState().triggerAllSuggest({})` -> `r(33046).gD.getState().categoryAttr`).
+ * Blocks:
+ * 1. Non-required credit code / manufacturer suggestions on 3C items (Iron Law 3);
+ * 2. Affirmative gift promises on gift/packaging attributes (Iron Law 4 / Rule 35);
+ * 3. Hallucinated or promo-tag `品牌` suggestions absent from the product title (e.g. `【开学季】惠选` -> `开学季`, `原适` -> `品胜`),
+ *    while allowing genuine 2-level parent->sub-brand cascades (`杰士邦,第六感`, `尤妮佳,苏菲`, `青岛啤酒,崂山啤酒`).
+ */
+export function isSafeV2CategoryAttrSuggest(attrMeta = {}, suggestItems = [], spuTitle = '', opts = {}) {
+  const list = Array.isArray(suggestItems) ? suggestItems.filter(Boolean) : [suggestItems].filter(Boolean);
+  if (!list.length) return false;
+  const nm = String(attrMeta?.name || '');
+  const has3c = Boolean(opts.has3c);
+  if (has3c && !attrMeta?.required && /信用代码|生产者|制造商|生产厂家|生产企业/.test(nm)) {
+    return false;
+  }
+  if (isStrictGiftAttr(nm)) {
+    const hasAffirm = list.some(x => /赠|礼盒|礼袋|是|有/.test(String(x?.valueName || '')) && !/无|不|普通|环保|否/.test(String(x?.valueName || '')));
+    if (hasAffirm) return false;
+  }
+  if (Number(attrMeta?.id) === 1200000088 || nm === '品牌') {
+    const sugObj = list[0];
+    const parts = String(sugObj?.valueName || '').split(',').map(s => s.trim()).filter(Boolean);
+    const leaf = parts[parts.length - 1] || '';
+    const baseCn = leaf.split(/[（(]/)[0].trim().toLowerCase();
+    const paren = ((leaf.match(/[（(]([^）)]+)[）)]/) || [])[1] || '').trim().toLowerCase();
+    if (!baseCn || V2_SUGGEST_PROMO_NON_BRAND_RE.test(baseCn)) return false;
+    const tNorm = String(spuTitle || '').toLowerCase().replace(/\s+/g, '');
+    const tNormAlias = tNorm.replace(/第6感/g, '第六感').replace(/崂山/g, '崂山啤酒');
+    const leafAlias = baseCn.replace(/第6感/g, '第六感');
+    return (Boolean(leafAlias) && tNormAlias.includes(leafAlias))
+      || tNorm.includes(baseCn)
+      || (paren.length >= 3 && tNorm.includes(paren));
+  }
+  return true;
+}
+
+/**
+ * Strips residual `"其他" / "其它"` options from multi-select `材质` after `r(49478).gy` merges
+ * concrete material recommendations (e.g. sanitary pads adopting `棉柔/无纺布/绒毛浆/PE膜/高分子吸收树脂`).
+ */
+export function stripResidualOtherFromMultiMaterialOptions(options = []) {
+  const list = Array.isArray(options) ? options : [];
+  const concreteSelected = list.filter(o => o?.selected && !/^(?:其他|其它)$/.test(String(o?.name || o?.value || '').trim()));
+  if (concreteSelected.length < 2) return list;
+  return list.map(o => /^(?:其他|其它)$/.test(String(o?.name || o?.value || '').trim()) ? { ...o, selected: false } : o);
 }

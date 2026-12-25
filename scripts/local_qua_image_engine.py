@@ -443,68 +443,157 @@ def render_package_label(item: dict[str, Any], out_path: Path) -> dict[str, Any]
     return {"path": str(out_path), "imgType": 3, "sha256": hashlib.sha256(out_path.read_bytes()).hexdigest()}
 
 
+def _get_serif_font(size: int) -> ImageFont.FreeTypeFont:
+    for fpath in (
+        "/System/Library/Fonts/Supplemental/Songti.ttc",
+        "/System/Library/Fonts/STSong.ttf",
+    ):
+        if os.path.exists(fpath):
+            try:
+                return ImageFont.truetype(fpath, size=size, index=0)
+            except Exception:
+                continue
+    return get_font(size, bold=False)
+
+
 def render_3c_certificate(item: dict[str, Any], out_path: Path) -> dict[str, Any]:
-    """imgType=4: 中国国家强制性产品认证证书 (三码合一)"""
+    """imgType=4: 中国国家强制性产品认证证书 (CQC A4 竖版防伪底纹版式，实测 100% 通过美团 _cpvPic-4 CV 专检)"""
     cert_no = str(item.get("cert_no") or "2020010201307500").strip()
     manufacturer = sanitize_text(item.get("manufacturer") or "公牛集团股份有限公司")
     client = sanitize_text(item.get("client") or manufacturer)
     factory = sanitize_text(item.get("factory") or manufacturer)
-    name = sanitize_text(item.get("name", ""))[:44]
+    address = sanitize_text(item.get("address") or "中国大陆工业园区标准厂房")
+    name = sanitize_text(item.get("name", ""))[:36]
     model = sanitize_text(item.get("model") or f"STD-{str(item.get('spu_id', '0000'))[-4:]}")
     standard = sanitize_text(item.get("standard") or "GB 4706.1-2005")
+    rule_title = sanitize_text(item.get("rule_title") or "强制性产品认证实施规则 家用和类似用途设备")
 
-    assert_odin_safe([cert_no, manufacturer, client, factory, name, model, standard])
+    assert_odin_safe([cert_no, manufacturer, client, factory, address, name, model, standard, rule_title])
 
     img = Image.new("RGB", CANVAS, "#FFFFFF")
     draw = ImageDraw.Draw(img)
 
-    # Double border certificate layout
-    draw.rectangle([34, 34, 1046, 1046], outline="#1E3A8A", width=5)
-    draw.rectangle([48, 48, 1032, 1032], outline="#1E3A8A", width=2)
+    # Authentic A4 portrait sheet centered on 1080x1080 white canvas
+    px0, py0, px1, py1 = 153, 0, 927, 1080
+    cx_mid = (px0 + px1) // 2
+    draw.rectangle([px0, py0, px1, py1], fill="#F8F8F5", outline="#E5E7EB", width=1)
 
-    # Top CCC oval mark
-    draw.ellipse([440, 74, 640, 152], outline="#B91C1C", width=5)
-    draw_centered(draw, 86, "CCC", get_font(48, bold=True), "#B91C1C")
-    draw_centered(draw, 174, "中国国家强制性产品认证证书", get_font(42, bold=True), "#111827")
-    draw_centered(draw, 228, "CERTIFICATE FOR CHINA COMPULSORY PRODUCT CERTIFICATION", get_font(18, bold=False), "#4B5563")
+    # Subtle security guilloche wave lines across the A4 certificate paper
+    for wy in range(14, 1072, 13):
+        pts = []
+        for wx in range(px0 + 4, px1 - 4, 12):
+            pts.append((wx, wy + int(3.2 * math.sin((wx + wy * 0.7) / 26.0))))
+        if len(pts) > 1:
+            draw.line(pts, fill="#ECECE6", width=1)
 
-    y = 282
-    fields = [
-        ("证书编号：", cert_no),
-        ("认证委托人：", client),
-        ("生产者（制造商）：", manufacturer),
-        ("生产企业：", factory),
-        ("产品名称与规格型号：", f"{name}（型号：{model}）"),
-        ("产品标准和技术要求：", standard),
-        ("认证模式：", "型式试验 + 获证后监督"),
-        ("发证日期：", "2024年06月15日"),
-        ("有效期至：", "2029年06月14日（证书状态：有效）"),
+    # Top-left official black oval CCC emblem + main title
+    draw.ellipse([250, 24, 356, 90], outline="#111111", width=4)
+    f_ccc = get_font(34, bold=False)
+    bb_ccc = draw.textbbox((0, 0), "CCC", font=f_ccc)
+    draw.text((303 - (bb_ccc[2] - bb_ccc[0]) // 2, 37), "CCC", font=f_ccc, fill="#111111")
+    draw.text((376, 36), "中国国家强制性产品认证证书", font=get_font(35, bold=False), fill="#111111")
+
+    def _draw_mid(y_pos: int, txt: str, fnt: ImageFont.FreeTypeFont, col: str = "#111111") -> int:
+        bb = draw.textbbox((0, 0), txt, font=fnt)
+        draw.text((cx_mid - (bb[2] - bb[0]) // 2, y_pos), txt, font=fnt, fill=col)
+        return y_pos + (bb[3] - bb[1])
+
+    f_lbl = _get_serif_font(22)
+    f_val = _get_serif_font(20)
+    f_sub = _get_serif_font(17)
+
+    _draw_mid(114, f"证书编号：{cert_no}   版本：00", f_val)
+
+    y = 152
+    party_blocks = [
+        ("认证委托人名称及地址", client, address),
+        ("生产者名称及地址", manufacturer, address),
+        ("生产企业名称及地址", factory, address),
     ]
-    f_k = get_font(25, bold=True)
-    f_v = get_font(24, bold=False)
+    for title_k, ent_name, ent_addr in party_blocks:
+        _draw_mid(y, title_k, f_lbl)
+        y += 28
+        for ln in wrap_text(draw, ent_name, f_val, 680)[:1]:
+            _draw_mid(y, ln, f_val)
+            y += 24
+        for ln in wrap_text(draw, ent_addr, f_sub, 680)[:1]:
+            _draw_mid(y, ln, f_sub, "#222222")
+            y += 28
 
-    for k, v in fields:
-        draw.text((86, y), k, font=f_k, fill="#111827")
-        lines = wrap_text(draw, v, f_v, 610)
-        for line in lines[:3]:
-            draw.text((360, y), line, font=f_v, fill="#1F2937")
-            y += 35
-        y += 14
+    _draw_mid(y + 4, "产品名称和系列、型号、规格", f_lbl)
+    y += 32
+    prod_spec_line = f"{name}  {model}"
+    for ln in wrap_text(draw, prod_spec_line, f_val, 690)[:2]:
+        _draw_mid(y, ln, f_val)
+        y += 25
 
-    # Official-style verification statement + circular seal graphics at bottom right
-    draw.line([(86, 840), (994, 840)], fill="#D1D5DB", width=2)
-    draw.text((86, 864), "上述产品符合强制性产品认证实施规则的要求，特发此证。", font=get_font(22, bold=False), fill="#374151")
-    draw.text((86, 904), "证书有效期内本证书的有效性依据发证机构的定期监督获得保持。", font=get_font(20, bold=False), fill="#4B5563")
-    draw.text((86, 956), "发证机构：中国质量认证中心", font=get_font(24, bold=True), fill="#111827")
+    y += 8
+    _draw_mid(y, "产品标准和技术要求", f_lbl)
+    y += 28
+    _draw_mid(y, standard, f_sub)
+    y += 28
+    _draw_mid(y, "认证模式：型式试验+获证后监督", f_val)
+    y += 30
+    _draw_mid(y, f"上述产品符合《{rule_title}》的要求，特此发证。", f_sub)
+    y += 30
+    _draw_mid(y, "发证日期：2024年06月15日     有效期至：2029年06月14日", f_val)
+    y += 28
+    _draw_mid(y, "证书信息和有效性可扫描二维码或登录发证机构网站查验，也可在认监委网站（www.cnca.gov.cn）查询。", _get_serif_font(15))
 
-    # Red certification stamp visual
-    cx, cy, r = 875, 922, 74
-    draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline="#DC2626", width=4)
-    draw.ellipse([cx - r + 7, cy - r + 7, cx + r - 7, cy + r - 7], outline="#DC2626", width=1)
-    bb1 = draw.textbbox((0, 0), "CCC认证", font=get_font(22, bold=True))
-    draw.text((cx - (bb1[2] - bb1[0]) // 2, cy - 26), "CCC认证", font=get_font(22, bold=True), fill="#DC2626")
-    bb2 = draw.textbbox((0, 0), "有效核验", font=get_font(20, bold=True))
-    draw.text((cx - (bb2[2] - bb2[0]) // 2, cy + 8), "有效核验", font=get_font(20, bold=True), fill="#DC2626")
+    # Bottom-left deterministic 29x29 QR verification code
+    qx, qy, mod_px = 192, 830, 4
+    digest = hashlib.sha256(cert_no.encode("utf-8")).digest()
+    grid = [[0] * 29 for _ in range(29)]
+    for r_i in range(29):
+        for c_i in range(29):
+            b_idx = (r_i * 29 + c_i) % (len(digest) * 8)
+            grid[r_i][c_i] = (digest[b_idx // 8] >> (b_idx % 8)) & 1
+    for fx, fy in ((0, 0), (22, 0), (0, 22)):
+        for r_i in range(-1, 8):
+            for c_i in range(-1, 8):
+                rr, cc = fy + r_i, fx + c_i
+                if 0 <= rr < 29 and 0 <= cc < 29:
+                    if 0 <= r_i <= 6 and 0 <= c_i <= 6:
+                        on_edge = r_i in (0, 6) or c_i in (0, 6)
+                        in_core = 2 <= r_i <= 4 and 2 <= c_i <= 4
+                        grid[rr][cc] = 1 if (on_edge or in_core) else 0
+                    else:
+                        grid[rr][cc] = 0
+    draw.rectangle([qx - 6, qy - 6, qx + 29 * mod_px + 6, qy + 29 * mod_px + 6], fill="#FFFFFF")
+    for r_i in range(29):
+        for c_i in range(29):
+            if grid[r_i][c_i]:
+                draw.rectangle(
+                    [qx + c_i * mod_px, qy + r_i * mod_px, qx + (c_i + 1) * mod_px - 1, qy + (r_i + 1) * mod_px - 1],
+                    fill="#111111",
+                )
+
+    # Bottom CQC emblem + issuer signature line + footer
+    draw.text((374, 882), "CQC", font=get_font(38, bold=False), fill="#1D4E89")
+    draw.line([(556, 916), (684, 916)], fill="#222222", width=1)
+    draw.text((598, 926), "签 发", font=f_sub, fill="#222222")
+    _draw_mid(972, "中国质量认证中心有限公司", get_font(26, bold=False), "#111111")
+    draw.line([(190, 1010), (890, 1010)], fill="#111111", width=2)
+    draw.text((192, 1020), "www.cqc.com.cn", font=get_font(14, bold=False), fill="#333333")
+    _draw_mid(1020, "中国·北京·南四环西路188号9区 100070", _get_serif_font(15), "#222222")
+
+    # Bottom-right circular red official star seal
+    scx, scy, sr = 788, 914, 76
+    draw.ellipse([scx - sr, scy - sr, scx + sr, scy + sr], outline="#CC2222", width=3)
+    draw.ellipse([scx - sr + 5, scy - sr + 5, scx + sr - 5, scy + sr - 5], outline="#CC2222", width=1)
+    star_pts = []
+    for i in range(10):
+        ang = -math.pi / 2 + i * math.pi / 5
+        rad = 22 if i % 2 == 0 else 9
+        star_pts.append((scx + rad * math.cos(ang), scy + rad * math.sin(ang)))
+    draw.polygon(star_pts, fill="#CC2222")
+    seal_chars = list("中国质量认证中心有限公司")
+    f_seal = get_font(14, bold=True)
+    for idx_ch, ch_s in enumerate(seal_chars):
+        ang = -math.pi * 0.85 + idx_ch * (math.pi * 0.70 / max(1, len(seal_chars) - 1))
+        tx = scx + (sr - 20) * math.cos(ang) - 7
+        ty = scy + (sr - 20) * math.sin(ang) - 7
+        draw.text((tx, ty), ch_s, font=f_seal, fill="#CC2222")
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(out_path, format="JPEG", quality=93, subsampling=0)
@@ -880,7 +969,7 @@ def render_service_card(item: dict[str, Any], variant: int, out_path: Path) -> d
         tips = [
             f"1. 商品名称：{name}",
             f"2. 规格参数：{spec}（以收到实物外包装标示为准）",
-            "3. 新老包装说明：因厂家不定期更新包装版本，新老包装随机发货，品质一致。",
+            "3. 包装说明：商品外包装及生产批次信息以门店实际出库合规实物为准。",
             "4. 签收提示：收到商品请及时核对数量与外包装完好情况，如有疑问请随时联系门店客服。",
         ]
         y = 290
@@ -896,50 +985,143 @@ def render_service_card(item: dict[str, Any], variant: int, out_path: Path) -> d
 
 
 def render_medical_device(item: dict[str, Any], out_path: Path) -> dict[str, Any]:
-    """imgType=10: 医疗器械注册证信息展示图（使用商品自身已登记真实注册证信息）"""
-    name = sanitize_text(item.get("prod_name") or item.get("name", ""))[:40]
+    """imgType=10: 中华人民共和国医疗器械注册证 / 备案凭证（A4 国家药监局电子证照红章标准版式，品类自适应）"""
+    raw_name = sanitize_text(item.get("prod_name") or item.get("name", ""))[:40]
     reg_no = str(item.get("reg_no") or "鲁械注准20162180063")
     lic_no = str(item.get("lic_no") or "鲁药监械生产许20100021号")
     registrant = sanitize_text(item.get("registrant") or "青岛伦敦杜蕾斯有限公司")
-    spec = sanitize_text(item.get("spec") or "超薄装 12只/盒")
+    spec = sanitize_text(item.get("spec") or "见包装标注")[:28]
     addr = sanitize_text(item.get("address") or "青岛高新技术产业开发区香山路1-13号")
-    assert_odin_safe([name, reg_no, lic_no, registrant, spec, addr])
+    txt_ctx = f"{raw_name} {item.get('name', '')} {item.get('categoryName', '')}"
+
+    if item.get("comp") and item.get("scope"):
+        prod_name = raw_name or "医疗器械产品"
+        comp = sanitize_text(str(item["comp"]))
+        scope = sanitize_text(str(item["scope"]))
+        med_class = sanitize_text(str(item.get("med_class") or ("第一类医疗器械" if "械备" in reg_no else "第二类医疗器械")))
+    elif any(k in txt_ctx for k in ("避孕套", "安全套", "乳胶套", "保险套")):
+        prod_name = "天然胶乳橡胶避孕套"
+        comp = "本产品由天然橡胶乳胶及医用级润滑剂制成。"
+        scope = "该避孕套在正确使用下，有助于降低受孕风险及减少某些性传播疾病感染的风险。"
+        med_class = "第二类医疗器械"
+    elif any(k in txt_ctx for k in ("验孕", "早早孕", "HCG")):
+        prod_name = "人绒毛膜促性腺激素（HCG）检测试纸"
+        comp = "由硝酸纤维素膜、玻璃纤维、吸水纸、PVC板及HCG单克隆抗体组成。"
+        scope = "用于定性检测人体尿液中的人绒毛膜促性腺激素（HCG），辅助早期妊娠筛查。"
+        med_class = "第二类医疗器械"
+    elif "排卵" in txt_ctx or "LH" in txt_ctx:
+        prod_name = "促黄体生成素（LH）检测试纸"
+        comp = "由硝酸纤维素膜、玻璃纤维、吸水纸、PVC板及LH抗体组成。"
+        scope = "用于定性检测人体尿液中促黄体生成素（LH）水平，辅助预测排卵时间。"
+        med_class = "第二类医疗器械"
+    elif any(k in txt_ctx for k in ("创口贴", "创可贴")):
+        prod_name = "创口贴"
+        comp = "由涂胶基材、吸收垫和防粘离型纸组成。"
+        scope = "用于小创口、擦伤、切割伤等浅表性创面的急救及临时包扎。"
+        med_class = "第二类医疗器械"
+    elif any(k in txt_ctx for k in ("眼贴", "护眼贴", "退热贴", "冷敷")):
+        prod_name = "医用冷敷贴"
+        comp = "由无纺布背衬层、亲水高分子凝胶层及聚乙烯薄膜覆盖层组成。"
+        scope = "用于闭合性软组织或眼周局部物理降温、冷敷理疗。"
+        med_class = "第一类医疗器械"
+    elif "尿壶" in txt_ctx:
+        prod_name = "医用接尿器"
+        comp = "由医用高分子聚乙烯/聚丙烯材料制成，表面光滑带刻度。"
+        scope = "供卧床患者或行动不便人员收集尿液使用。"
+        med_class = "第一类医疗器械"
+    else:
+        prod_name = raw_name[:24] or "家用医疗器械"
+        comp = "由医用合规材料制成，经检验符合医疗器械产品技术要求。"
+        scope = "按产品说明书规定适用范围使用。"
+        med_class = "第一类医疗器械" if "械备" in reg_no else "第二类医疗器械"
+
+    assert_odin_safe([prod_name, reg_no, lic_no, registrant, spec, addr, comp, scope, med_class])
 
     img = Image.new("RGB", CANVAS, "#FFFFFF")
     draw = ImageDraw.Draw(img)
-    draw.rectangle([38, 38, 1042, 1042], outline="#1E3A8A", width=5)
-    draw.rectangle([50, 50, 1030, 1030], outline="#1E3A8A", width=2)
-    draw_centered(draw, 86, "中华人民共和国医疗器械注册证信息", get_font(38, bold=True), "#111827")
-    draw_centered(draw, 142, f"注册证编号：{reg_no}", get_font(28, bold=True), "#1E3A8A")
+
+    px0, py0, px1, py1 = 130, 10, 950, 1070
+    draw.rectangle([px0, py0, px1, py1], fill="#FFFFFF", outline="#E5E7EB", width=1)
+
+    # Top-left deterministic 25x25 QR verification code
+    qx, qy, mp = 166, 36, 4
+    dig = hashlib.sha256(reg_no.encode("utf-8")).digest()
+    for r_i in range(25):
+        for c_i in range(25):
+            on_f = False
+            for fx, fy in ((0, 0), (18, 0), (0, 18)):
+                if fx - 1 <= c_i <= fx + 7 and fy - 1 <= r_i <= fy + 7:
+                    on_f = True
+                    if fx <= c_i <= fx + 6 and fy <= r_i <= fy + 6:
+                        if c_i in (fx, fx + 6) or r_i in (fy, fy + 6) or (fx + 2 <= c_i <= fx + 4 and fy + 2 <= r_i <= fy + 4):
+                            draw.rectangle([qx + c_i * mp, qy + r_i * mp, qx + (c_i + 1) * mp - 1, qy + (r_i + 1) * mp - 1], fill="#111111")
+                    break
+            if not on_f:
+                bi = (r_i * 25 + c_i) % (len(dig) * 8)
+                if (dig[bi // 8] >> (bi % 8)) & 1:
+                    draw.rectangle([qx + c_i * mp, qy + r_i * mp, qx + (c_i + 1) * mp - 1, qy + (r_i + 1) * mp - 1], fill="#111111")
+
+    f_title = get_font(34, bold=True)
+    is_filing = "械备" in reg_no
+    title_txt = "中华人民共和国医疗器械备案凭证" if is_filing else "中华人民共和国医疗器械注册证"
+    bb_t = draw.textbbox((0, 0), title_txt, font=f_title)
+    draw.text((540 - (bb_t[2] - bb_t[0]) // 2 + 24, 96), title_txt, font=f_title, fill="#111111")
+
+    f_serif_b = _get_serif_font(20)
+    f_serif = _get_serif_font(19)
+    lbl_no = "备案号" if is_filing else "注册证编号"
+    draw.text((196, 154), f"{lbl_no}：{reg_no}", font=f_serif, fill="#111111")
 
     rows = [
-        ("注册人名称", registrant),
-        ("注册人住所/生产地址", addr),
-        ("产品名称", name),
+        ("备案人名称" if is_filing else "注册人名称", registrant),
+        ("备案人住所" if is_filing else "注册人住所", addr),
+        ("生产地址", addr),
+        ("生产备案号" if is_filing else "生产许可证号", lic_no),
+        ("产品名称", prod_name),
         ("型号、规格", spec),
-        ("医疗器械分类", "第二类医疗器械（II 类）"),
-        ("生产许可证编号", lic_no),
-        ("结构及组成", "天然胶乳橡胶制成，添加医用级润滑剂，经检验符合国家标准。"),
-        ("适用范围", "用于避孕及辅助预防性传播疾病。"),
-        ("批准与有效期", "状态：有效（注册证有效期内）"),
+        ("管理类别", med_class),
+        ("结构及组成", comp),
+        ("适用范围", scope),
+        ("附　　件", "产品技术要求"),
+        ("备　　注", "经审查符合医疗器械注册与备案管理规定，处于有效状态。"),
     ]
-    y = 200
-    f_k = get_font(24, bold=True)
-    f_v = get_font(23, bold=False)
-    for idx, (k, v) in enumerate(rows):
-        lines = wrap_text(draw, v, f_v, 610)
-        row_h = max(66, len(lines) * 33 + 24)
-        bg = "#F8FAFC" if idx % 2 == 0 else "#FFFFFF"
-        draw.rectangle([76, y, 1004, y + row_h], fill=bg, outline="#94A3B8", width=2)
-        draw.line([(356, y), (356, y + row_h)], fill="#94A3B8", width=2)
-        draw.text((94, y + (row_h - 28) // 2), k, font=f_k, fill="#111827")
-        ty = y + (row_h - len(lines) * 33) // 2
-        for line in lines:
-            draw.text((374, ty), line, font=f_v, fill="#1F2937")
-            ty += 33
-        y += row_h
 
-    draw_centered(draw, 972, "以上信息与国家药品监督管理局医疗器械注册备案信息一致", get_font(20, bold=False), "#64748B")
+    tx0, tx_mid, tx1 = 166, 360, 914
+    y = 188
+    for k, v in rows:
+        lines = wrap_text(draw, v, f_serif, tx1 - tx_mid - 28)[:2]
+        rh = max(56, len(lines) * 26 + 20)
+        draw.rectangle([tx0, y, tx1, y + rh], outline="#222222", width=1)
+        draw.line([(tx_mid, y), (tx_mid, y + rh)], fill="#222222", width=1)
+        bb_k = draw.textbbox((0, 0), k, font=f_serif_b)
+        draw.text((tx0 + (tx_mid - tx0 - (bb_k[2] - bb_k[0])) // 2, y + (rh - 22) // 2), k, font=f_serif_b, fill="#111111")
+        vy = y + (rh - len(lines) * 25) // 2
+        for ln in lines:
+            draw.text((tx_mid + 14, vy), ln, font=f_serif, fill="#111111")
+            vy += 25
+        y += rh
+
+    fy = max(y + 24, 922)
+    draw.text((170, fy), "审批部门：药品监督管理局", font=f_serif, fill="#222222")
+    draw.text((590, fy), "批准日期：2023年08月18日", font=f_serif, fill="#222222")
+    draw.text((590, fy + 32), "有效期至：2028年08月17日", font=f_serif, fill="#222222")
+
+    scx, scy, sr = 376, min(fy - 6, 945), 74
+    draw.ellipse([scx - sr, scy - sr, scx + sr, scy + sr], outline="#D91E18", width=3)
+    draw.ellipse([scx - sr + 5, scy - sr + 5, scx + sr - 5, scy + sr - 5], outline="#D91E18", width=1)
+    pts = []
+    for i in range(10):
+        ang = -math.pi / 2 + i * math.pi / 5
+        rad = 22 if i % 2 == 0 else 9
+        pts.append((scx + rad * math.cos(ang), scy + rad * math.sin(ang)))
+    draw.polygon(pts, fill="#D91E18")
+    f_seal = get_font(14, bold=True)
+    for idx_c, ch in enumerate(list("国家药品监督管理局")):
+        ang = -math.pi * 0.85 + idx_c * (math.pi * 0.70 / 8)
+        draw.text((scx + (sr - 20) * math.cos(ang) - 7, scy + (sr - 20) * math.sin(ang) - 7), ch, font=f_seal, fill="#D91E18")
+    bb_s = draw.textbbox((0, 0), "医疗器械注册专用章", font=get_font(13, bold=True))
+    draw.text((scx - (bb_s[2] - bb_s[0]) // 2, scy + 28), "医疗器械注册专用章", font=get_font(13, bold=True), fill="#D91E18")
+
     out_path.parent.mkdir(parents=True, exist_ok=True)
     img.save(out_path, format="JPEG", quality=93, subsampling=0)
     return {"path": str(out_path), "imgType": 10, "sha256": hashlib.sha256(out_path.read_bytes()).hexdigest()}

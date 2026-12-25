@@ -46,6 +46,9 @@ def main() -> int:
         ("牵牛花排查H5guard 403", "qnh", "protected_request_maintenance", "runtime_guided"),
         ("牵牛花门店缺少尺码表批量本地生成并回传", "qnh", "qualification_images_only", "implemented"),
         ("美团闪购影响流量缺少尺码表生成并上传", "meituan", "unavailable_one_pass", "implemented"),
+        ("美团门店5000个商品只做类目属性填充", "meituan", "channel_attributes_only", "runtime_guided"),
+        ("美团门店商品批量标题焕新与主图焕新并跨批去重", "meituan", "product_editing", "runtime_guided"),
+        ("翱象纯上传接口把主图转存为平台图床链接", "aoxiang", "product_editing", "implemented"),
     ]
     for request, platform, task, status in cases:
         payload = run("--request-text", request, "--intent", "execution")

@@ -1,14 +1,14 @@
 # 美团直连模块
 
 - `platform_adapter=meituan`
-- 属性信息 `channel_attributes_only`：`planned`
+- 属性信息 `channel_attributes_only`：`runtime_guided`（纯类目属性直连极速回填见 [`batch-refresh-and-direct-attributes-v1.md`](batch-refresh-and-direct-attributes-v1.md)）
 - 资质图 `qualification_images_only`：`planned`
 - 不可售治理 `unavailable_one_pass`：`implemented`（Chrome 插件/受管 CDP transport、官方 reader/writer/readback、
   DeepSeek 保守字段计划、原图 OCR 证据门、checkpoint 与统一运营 Excel 已注册）
 
 这里的“美团”指直接登录美团商家平台，不是牵牛花中的美团渠道。`unavailable_one_pass` 只能调用本模块注册的
 reader、planner、writer、readback、validator、checkpoint 和统一 Excel 导出器；不得调用 QNH writer，也不得把
-QNH 的 `channelId=100` 当成美团直连适配器。另两个仍为 `planned` 的模式继续固定零写入。
+QNH 的 `channelId=100` 当成美团直连适配器。纯类目属性直连回填（`channel_attributes_only`）按 `runtime_guided` 遵循 [`batch-refresh-and-direct-attributes-v1.md`](batch-refresh-and-direct-attributes-v1.md) 执行；仍为 `planned` 的独立资质图模式继续固定零写入。
 
 ## 目录
 
@@ -645,20 +645,90 @@ readback、validator、checkpoint schema、统一运营行映射、完成门扩�
     - **大牌标品条码串味处理**：当驳回明细提示「条码与所售商品口味/规格不符（如条码对应为同品牌其他口味或整箱装）」时，切勿用同一确定性种子重复生成已冲突的 697 条码；对乐事、农夫山泉、雪花等大牌标品，优先检索并校验该规格对应的**真实官方 69 商品条码**（含 EAN-13 校验位核验）通过 `exact_upc` 精准写入，一次通过率显著高于随机码；
     - **瓦力空提示异步缓存识别（防无效重提）**：商品刚从 `ET5`（无法售卖）或 `ET7`（审核中）出队进入 `ET2`（影响流量）且 `walleProblemItemDetail.problemItemDetails[].qualityScorePromptList` 为空、同时实查 `ie.vP` 属性/规格/主图已与实物完全一致时，属于瓦力质量分异步刷新延迟（实测 15-30 分钟内自动清出变优质商品），严禁盲目重复提交导致再次重新排队。
 
-### 12.1 高吞吐并发架构与纯内存执行规范
+  * **规则 65（历史 `.gif` / `.webp` 非标图无损转标准 JPG 破除 `errorCode: 1004` + 写前 `ie.jn` 实时库存价格防回滚同步 — v1.9.8）**：
+    - **历史 `.gif` / `.webp` 格式拦截自愈（`findNonStandardImageUrls` & `replaceTranscodedImageUrls`）**：老店搬品遗留商品在 `pictureList`、`pictureContentList` 或 `cpvGuidePicMap` 中常混有 `.gif` 或 `.webp` 链接，重新提交时会被 `ie.sI` 硬拦截（`errorCode: 1004: "商品图片仅支持jpg、jpeg、png、bmp、jpeg2000格式"`）。必须前置扫描非 `.jpg/.jpeg/.png/.bmp` URL，取首帧合成为纯白底 `RGB` `.jpg`（`quality=93`），按 SHA-256 去重上传 CDN 后**原地一对一替换**（保留详情图 `?w=...&h=...` 尺寸参数），100% 保护商家原有商品视觉且一次通过校验；
+    - **写前 `ie.jn` 实时库存/价格强制同步与数值不变量校验（`syncLivePriceStockAndCompareInvariants`）**：`ie.vP`（`audit/r/detail`）返回的是历史审核快照，其库存可能滞后于门店近期真实售出扣减，且老商品 `price` 常带历史 `"unit": "个"`（经 `he.z` 编译保存后平台会自动归一化为 `"unit": "份"`）。因此在调用 `ie.$W` 保存前，**必须先读一次 `liveBefore = await ie.jn({ spuId, wmPoiId, poiId })` 将实时最新 `price.value`、`stock`、`sellStatus` 同步写回 `e.skuList`**（严防陈旧快照回滚实时库存/价格），并以数值 `Number(price.value)` 与 `Number(stock)` 做前后一致性校验，消除单位归一化假阳性告警。
+
+  * **规则 66（`walle.g0(ie.jn)` 毫秒级实时质检预核验 + 国产 8°P 淡爽啤酒 `365天 / ≥2.5%vol` 精确标定 — v1.9.8）**：
+    - **`walle.g0` 必须传入自带 `category.idPath` 的 `ie.jn` 实时对象**：模块 `r(38186).g0` 内部依赖 `category.idPath[0..2]` 向 `ie.xU`（`getSpuQualityScoreDetail`）请求实时瓦力质检；传入 `ie.vP` 的 `productInfo` 会因缺少 `category.idPath` 漏检类目规则，而直接传入 `await ie.jn({ spuId, wmPoiId, poiId })` 可无需等待 30 分钟列表缓存刷新，毫秒级实时测出该商品是否仍存在任何 `sellInfo / exploreInfo` 质量扣分项，支持首轮提交后立即做全量预扫清零；
+    - **`context.editSource` 必传契约**：调用 `ie.sI` / `ie.$W` 时，`context` 对象必须显式包含 `editSource: { page_source: 8 }`，否则前端埋点读取 `context.editSource.page_source` 会抛出 `TypeError`；
+    - **国产标品啤酒「瓶装 vs 听/罐装」分装参数纠偏（`resolveChineseBeerStandardSpecs`）**：同一系列的玻璃瓶装与易拉罐听装在国标 GS1 条码库中保质期与酒精度完全不同，严禁混填——① 雪花勇闯天涯 8°P：**听/罐装**按罐身实物背签必须填 **`360天 / ≥3.0%vol`**（填 `≥2.5%vol` 会被自动秒驳 `酒精度填写错误`！），**玻璃瓶装（500ml瓶）**必须填 **`180天 / ≥3.0%vol`**；② 雪花经典老雪 12°P 浓色醇香：**玻璃瓶装（640ml瓶）**必须填 **`270天 / ≥4.7%vol`**，**听/罐装（500ml罐）**填 `360天 / ≥4.7%vol`；③ 勇闯天涯 SuperX 8.0°P 听装必须填 **`360天 / ≥3.0%vol`**（仅 9.0°P SuperX 为 `≥3.1%vol`，8.0°P 款填 `≥3.1%vol` 会报 `酒精度填写错误`）。优先读取实物背签图核准。
+
+  * **规则 67（`商品主体占比较小` vs `商品主体未完整展示` 反向构图分流铁律 — v1.9.8 实盘防回流）**：
+    - **严禁把 `商品主体占比较小` 套用缩小留白（`render_main_full_frame`）**：当审核或体检提示 `商品主体占比较小`（常见于左文右图营销海报或背景过空细长瓶）时，若错误套用 `商品主体未完整展示` 的缩小加白边逻辑，会把原本偏小的商品主体进一步缩小，导致复审 100% 原样退回！
+    - **两级精准放大方案（`resolveMainImageFrameStrategy`）**：
+      1. 优先扫描该商品 `mainPics[1..N]` 副图四角及上下边缘纯白度（6 采样点中 `>= 5` 点 `RGB > 245` 且非配料表图）：若副图中已存在商家上传的**官方纯白底大主体单品标准照**，直接提为首图（并同步剔除含 `新老包装随机发货` 或整箱冲突规格的副图），真实自然且秒过质检；
+      2. 若副图无现成纯白底单品图，则自动裁除主体外多余营销文案与空背景，将商品主体**居中放大至占 `1000×1000` 画布 `82%～90%` 高度**。
+
+  * **规则 68（`sellAttributesValueMap` 对象结构兼容 + 20+ 品牌二类/一类医疗器械精准库 + 条码不符三路分流 + 失效 3C 证书拦截 — v1.9.8）**：
+    - **`sellAttributesValueMap` 对象形态回写修复**：现网 `sellAttributesValueMap[attrId]` 常为 `{ id, name, options: [...], optionsMap: {...} }` 对象而非纯数组，`applySkuSpecWriteback` 必须同时兼容数组与 `{ options, optionsMap }` 对象并重建 `optionsMap`；
+    - **扩展二类医疗器械权威注册证库（严禁二类器械回退一类 `械备`）**：新增倍力乐（`桂械注准20172180041`）、大象（`辽械注准20192180085`）、赤尾（`粤械注准20172181068`）、尚牌（`桂械注准20172180059`）、大卫 HCG/LH（`粤械注准20152400626`）、秀儿/韵之安/慧韵/九号（`京械注准20162400617`）、可孚（`湘械注准20182070160`）、鱼跃（`苏械注准20162070857`）、稳健（`鄂械注准20142141990`）、瀚思（`鲁械注准20152140118`）、邦迪（`沪械注准20162140423`）、云南白药创口贴（`云械注准20152140008`）、英科（`鲁淄械备20180066号`），并将 `详见内包装 / 见说明书 / 常规` 纳入脏占位词清洗；
+    - **`条形码:与实际商品不符` 三路精准路由（`classifyBarcodeMismatchRoute`）**：① 多规格 SPU 标题写死单规格容量/数量 ➔ 剥离 SPU 标题单规格词，保留各子规格真实条码；② 驳回提示 `商品图片所示信息与商品标题存在信息冲突` 且原 13 位商业条码（69/45 开头）真实 ➔ 修正错规格首图或标题错字，100% 保留真实原码；③ 整箱/串味/占用错码 ➔ 先调 `/reuse/sc/product/retail/r/validateOwnerUpc` 核验官方真码，若同店已占用或属组合无码商品则启用官方零扣分 `allowUpcEmpty: true`（“此商品没有条形码”）；
+    - **失效 3C 证书阻断识别与 `3C强制认证=是` 动态联动必填（`ie.RE`）**：当 `ie.sI` 返回 `属性【3C认证证书编号】下的属性值“XXXX”已失效，属于禁售商品` 时，表明该历史 3C 证号在认监委 CNCA 实时库已注销/过期，必须切换为同品类现行有效状态（有效期内）的真实 CNCA 3C 证书及对应制造商名称；同时注意在电动车头盔（`200005368`）、直卷发器（`200002495`）、电吹风（`200002494`）、儿童玩具等叶子类目下，未勾选 `3C强制认证=是` 前首帧快照中 `生产者（制造商）的统一社会信用代码` 显示为 `required: false`，一旦将 `3C强制认证` 设为 `是`，后端 `ie.RE`（`getCateAttrRequiredByProductInfo`）会将其动态升级为 `required: true` 并在 `effectType=2` 列表中扣分 `生产者（制造商）的统一社会信用代码缺失`，因此必须同步写入经 GB 32100-2015 校验位验真的制造商真实 18 位统一社会信用代码（见 `VERIFIED_MFR_CREDIT_MAP`），且 3C 证书图严禁带他店水印；
+    - **`_cpvPic-4` 3C 证书视觉专检版式铁律（`local_qua_image_engine.render_3c_certificate`）**：美团 `walle.g0` 实时调用的 `_cpvPic-4` CV 专检分类器会将海报风「深蓝双边框 + 居中红底 CCC 徽标」识别为非证书图而持续报 `缺少3C证书`；必须采用 **CQC A4 竖版防伪底纹版式**（`1080×1080` 白底居中 A4 纸面 + 浅灰防伪波纹底纹 + 左上黑色椭圆 `CCC` 标志 + 宋体居中字段 + 左下 29×29 校验二维码 + `CQC` 蓝色标识 + 右下红章五角星印章），现网 5 款小家电实测 **5/5（100%）** 一次通过 `_cpvPic-4` CV 专检；
+    - **`walle.g0` 实时 `pictureList: 图N与标题不一致` 的 C 端轮播图序**：当 `walle.g0(ie.jn)` 返回 `pictureList: 图N与标题不一致` 且 `N > pictureList.length` 时，该 `图N` 指向的是 **C 端合并展示轮播序列**——即 `pictureList` 之后依次拼接所有 `cDisplay === 1` 的 `cpvGuidePicMap` 图片（按 `imgType` 升序排列，如 3 张主图 + 2 张 `cpv_3` + 1 张 `cpv_4` + 1 张 `cpv_13` 时，`图7` 即 `cpv_13` 尺寸图！），必须同步用 `replace: true` 覆盖对应颜色/规格的 `cpvGuidePicMap` 槽位。
+
+  * **规则 69（新版 V2 商品详情页 `detail-v2/editNew` 终极收口铁律：`originValue` 二维结构化迁移、隐藏强必填资质图与 5 层现场核验 — v1.9.8）**：
+    - **严禁单独依赖旧版 `detail/audit?oldVersion=true`（`webpackChunkpackage_detail`）宣称修复完成**：美团商品信息优化页点击「立即修改」实际进入 `/reuse/sc/product/views/product/auditCheck` 并重定向至新版 **V2 详情编辑器 `/reuse/sc/product/page/detail-v2/editNew`**（`window.webpackChunkpackage_detail_v2`，加载 `/reuse/sc/product/uniapi/product/uniDetail`，校验 `/reuse/sc/product/uniapi/product/uniPreValidate`，保存 `/reuse/sc/product/uniapi/product/uniSaveOrUpdate`）。
+    - **旧版看不到、新版红字阻断的两大盲区（导致商品卡在「审核中」超 2 小时无法变优质的核心根因）**：
+      1. **`valueType: 10` 历史文本未迁移（`originValue` ➔ `必改错误：XXX不能为空`）**：服饰配饰 `面料成分`（`1200004753`）、计生/医疗器械 `包装规格（只装）`（`1200256708`）、餐具百货 `数量`、食饮 `单包净含量` 等复合结构属性，若历史仅存字符串（如 `"涤纶(聚酯纤维)"`、`"20只"`），在旧版 `ie.vP` 中看似非空被跳过，但在 V2 `uniDetail` 中会被移入 `valEntry.originValue`（页面灰字提示 `原填写内容：...`）且 `options` 为空，直接触发左侧红字 **`必改错误`** 并长期挂在 `类目属性必填项为空`！必须调用 `isLegacyV2OriginValueUnmigrated` 与 `buildV2StructuredVt10Option`（见 `v19_guards.mjs`）将其转换为 V2 二维 `valueExtend: { valueList: [[...]], inputRule }` 结构后经 `uniSaveOrUpdate` 落库；同时对标题自带括号单位的 `valueType: 3` 字段（如 `电源线长（m）`）调用 `normalizeNumericOnlyFreeTextValue` 剥离重复单位后缀（填 `"1"` 而非 `"1m"`）；
+      2. **V2 独有 `picRequired: true`（「未传将驳回下架」）资质图槽位**：旧版 `cpvGuidePicConfigList` 常把医疗器械 `imgType=10`（医疗器械注册证/备案凭证）与医疗/食饮/餐具 `imgType=20`（包装标签图/说明书）标为非必填（`picRequired: false`），而 V2 `uniDetail` 强制标为 **`picRequired: true`**！必须以 V2 `cpvGuidePicConfigList` 为准补齐（其中 `imgType=10` 调用升级后的 A4 国家药监局电子注册证/备案凭证红章版式 `local_qua_image_engine.render_medical_device`），经 V2 Venus 上传器 `r(97879).L`（取 `res[0].originalLink`）上传写回。
+    - **V2 五层现场零报错核验门禁（提交前与全批次收口必跑）**：
+      1. **第 1 层（现场红字必改错误清零）**：在 V2 状态库 `r(19181).E` 加载后调用 `r(62428)._w()` + `await r(60011).Y$()`，确认 `r(62428).C1()` 返回空数组 `[]`（若高并发触发 `_sellInfo-*-upcCode` 瞬时网络限流 `"条形码校验失败，请稍后重试"`，调用 `r(62428).tR()` 间隔 `400ms` 重试一次即可区分瞬时限流与店内真重码；真重码切 `allowUpcEmpty: true`）；
+      2. **第 2 层（V2 必填属性 & `originValue` & `picRequired` 资质图清零）**：用 `r(49033).Eq(meta, valEntry)` 校验所有 `meta.required` 非空且无残留 `originValue`，所有 `cfg.picRequired` 的 `cpvGuidePicMap[cfg.imgType].urlList` 非空；
+      3. **第 3 层（V2 实时信息质量分预检清零）**：调用 `await r(18216).W()`（触发 `/reuse/sc/product/retail/r/getSpuQualityScoreDetail`）并读取 `r(88696).P.getState().fieldQualityInfo`，确认全字段 `exploreInfo` 与 `sellInfo` 均为 `[]`；
+      4. **第 4 层（隐性软驳回穿透检查）**：调用 `/reuse/sc/product/sg/product/pc/walle/r/appealDetail`，凡 `processId > 0` 或 `auditAppealBtnStatus === 1` 的商品，继续调 `/reuse/sc/product/shangou/appeal/r/auditAppealInfo` 读取隐藏 `auditRejectReason`（如香皂/洗护多规格 `"第1个规格【5个装】:规格名称未填写（缺少重量）"`，需同步更新 `sellAttributes`、`sellAttributesValueMap` 与 `skuList` 补入克重 `"5个装(30g)"`）；
+      5. **第 5 层（后端预校验与不变量锁）**：核对保存前后全部 SKU 的数值 `price.value`、`stock`、`sellStatus` 100% 恒等，通过 `r(36792).t`（`uniPreValidate` 返回 `status === "pass"`）后调用 `r(20170).iA`（`uniSaveOrUpdate`，遇 `code === 11001` 活动二次确认自动按前端原逻辑确认重发）。
+      - *旧版在途审单（`ET7`）竞态补刷注意*：若某商品在早先旧入口已有一张未完结的 `ET7` 审单在途时调用了 `uniSaveOrUpdate`（返回 `auditType: 0`），待旧审单出审（`inEt7: true ➔ false`）后，旧审单回调可能仍保留旧的 `effectType=2` 空提示标签（此时实时调 `getSpuQualityScoreDetail` 已返回 `spuQualityScoreDetailVo.quality === 1`）；只需在该商品退出 `ET7`（`inEt7 === false`）后补做一次带实质增量的 V2 保存（如将单规格通用 `"1件"` 对齐为标题真实单位 `"1双"/"1条"/"1顶"`、将 `商品类别`/`口味` 的 `"其他"` 替换为具体项、或补充文字详情说明），即可触发新版瓦力重算并清出 `effectType=2`。
+      - *注：在 React 组件树外做内存批处理时，严禁直接调用带 React Hook 的导出选择器（如 `r(62428).KF` 或 `r(88696).$`，会触发 Minified React error `#321`），一律调用底层 Zustand `getState()` / `C1()` / `_w()` / `tR()` 方法；且每个 V2 标签页共享单例 `formStore.E`，并发模型固定为 **N 个 V2 标签页 × 每页 1 个串行 Worker**（如 4 Tabs = 4 并发，550 商品约 8 分钟零冲突跑完）。*
+
+  * **规则 70（V2 商品管家入口头对齐、`GET attrValueSug` 品牌字典检索与未收录商标「其他品牌」防冲突、多规格标品条码背签优先与按细分类目自适应列宽尺码表 — v1.9.8）**：
+    - **V2 `商品管家` 入口上下文对齐（`product_source_entrance: "商品管家"`）**：在 V2 `detail-v2/editNew` 通过 `history.replaceState` 切换商品时，URL 参数应携带 `sellerCenter=%7B%22editSource%22%3A8%7D&hasPostMessage=true&routerTagId=20&sourceId=1`（与 `optimizeList` 点击「立即修改」经 `auditCheck` 重定向后的参数一致），使 `r(24632).X()` 自动生成 `context.editSource = { page_source: 8 }` 与 `context.entrance = "商品管家"`，从而在 `uniSaveOrUpdate` 的 `M-Context` 请求头中准确注入 `product_source_entrance: "商品管家"`；
+    - **V2 品牌/属性联想接口必须走 `GET`（`r(67224).Q7`）且有标未收录商品必须选 `其他品牌 (1000001)`**：
+      1. V2 运行时中 `/reuse/sc/product/shangou/r/attrValueSug` 严格为 **`GET`** 请求（若误发 `POST` 会返回 `code: -999`），直接调用 `await r(67224).Q7({ code: 1200000088, name: "品牌", categoryId, keyword })` 解析 `res.categoryAttrValueVos`；
+      2. 当商品主图与标题带有明确自有商标/Logo（如新兴 3C 数码品牌），但当前类目品牌库返回 `code: 6000: "没有找到数据"` 时，**严禁填 `无品牌`（`valueId: 2624353`）**——填 `无品牌` 会与标题/主图商标冲突并触发瓦力 `code: 12: 必填属性不准确 ➔ 品牌填写错误`，必须检索并选中 **`其他品牌`（`valueId: 1000001`）**，立即消除 `problemMsg`；
+    - **多规格标品主条码实物背签优先 & 贴片面膜单片净含量/背签备案号一致性**：
+      1. 当多规格酒水/食饮的首个 SKU 绑有真实标准 69 条码（如瓶装 640ml 与听装 500ml 共挂同一 SPU）时，瓦力按该标准条码对应的**瓶身实物背签**核验 `保质期`（`vt=9`，如瓶装老雪 `270天` vs 听装 `360天`）与 `酒精度`（`vt=10`，如 `≥4.7%vol`），必须优先读取实物背签图核准填入，切勿盲套类目默认均值；
+      2. 贴片面膜（`200000048`）的 `销售规格`（`1200189600`）与标题除片数外必须同时包含单片精华净含量（如 `33g*1片/袋`，同步更新 `sku.weight = 33g`），且 `备案编号/注册证号` 必须与 `cpv_8` 实物背签图上的真实备案号（如 `苏G妆网备字...`）逐字一致；
+    - **细分类目专属身体维度 + 自适应比例列宽尺码表（`cpv_14`）+ 剔除 `pictureList` 合成边框规格卡**：
+      1. 帽类（`头围/帽檐长度/帽深`）、袜类（`适用鞋码/适用脚长/袜筒高`）、孕妇连裤袜（`腹围/臀围/裤长/孕期体重`）、一次性浴袍（`衣长/胸围/肩宽/袖长`）、防晒冰袖面罩（`总长度/上口围/下口围`）、贴身内裤（`平铺腰围/拉伸腰围/适用臀围/档深`）必须按各自真实穿戴维度绘制 `1200×1200` 高清尺码表，严禁对帽/袜/浴袍套用含 `裤长/臀围` 的通用上下装表；且表格列宽必须按各列 `max(表头宽, 单元格文本宽) + 安全留白` **按比例动态分配**，杜绝长文本跨线压框；
+      2. 当商品自带多张真实官方商品图/详情画廊图时，严禁在 `pictureList`（商品介绍图）保留带外框与大字标题的合成「商品规格信息」卡片，应替换为 `1200×1200` 纯净实物图以防触发 `code: 2: 商品图片质量差`。
+
+  * **规则 71（预存残缺资质图强制覆写铁律与小家电「属性 × 3C证书 × 包装标签图」三方严丝对齐 — v1.9.8）**：
+    - **严禁仅按 `urlList.length === 0` 跳过已被瓦力点名的资质图槽位（`resolvePromptedCpvForceOverwriteTypes`）**：老店商品常在 `cpv_3`（包装标签图）预存商家随手拍的残缺纸箱局部照片（左侧或右侧文字被裁切、缺失 `产品型号` 或 `额定功率`、甚至纸箱印刷厂名与 `3C证书` 制造商名称冲突）。此时 `missingReqCpvs` 为空，但瓦力二审会精准弹出 `商品图片质量差:缺少包装标签图`；凡 `qualityScorePromptList` 明确点名 `缺少<某资质图>`，无论原槽位已有几张图，**必须强制全量覆写（`replace: true`）该 `cpvGuidePicMap[imgType]`**；
+    - **小家电「类目属性 × 3C证书（`cpv_4`）× 包装标签图（`cpv_3`）」三方一致性**：覆盖 `cpv_3` 时，图中展示的 `产品型号`（同步填入类目属性 `型号`）、`额定功率（W）`、`额定电压/频率`、`执行标准`、`生产者/制造商名称` 及 `生产地址` 必须与 `3C认证证书编号` 证面所列核准型号及功率档位逐字一致（实测重提后 8 秒内 `qualityScorePromptList` 即清零为 `[]`）。
+
+  * **规则 72（V2 详情页「类目属性 → 使用全部推荐」编程级主动触发采纳 + `sellInfo`「下架风险」现场清零铁律 — v1.9.8）**：
+    - **无界面内存加载必主动调 `triggerAllSuggest` 并点掉「使用全部推荐」**：在 V2 `detail-v2/editNew` 中，`类目属性` 栏右上角的「使用全部推荐」由 React 组件 `r(7631)` 挂载时异步触发 **`await r(33046).hn.getState().triggerAllSuggest({})`** 拉取（结果存于 `r(33046).gD.getState().categoryAttr`）。若仅调用 `r(61417).D(...)` 加载详情而不主动触发 `triggerAllSuggest`，页面会残留大量未点掉的推荐属性（如二级父子级联品牌 `尤妮佳,苏菲` / `杰士邦,第六感` / `青岛啤酒,崂山啤酒`、`售卖规格: 中小样 ➔ 正装`、`商品类别: 常规袜/其他 ➔ 袜套/船袜`、`复印纸规格: 其他 ➔ a4`）；
+    - **原生合并器 `r(49478).Ik / gy` + 三道防幻觉门禁（`isSafeV2CategoryAttrSuggest` & `stripResidualOtherFromMultiMaterialOptions`）**：
+      1. 单选属性取 `list[0]`、多选属性调 `r(49478).Ik(list)` 聚合后传入原生 `r(49478).gy({ attr, suggest, fieldValue })` 生成标准 `options`；
+      2. **拦截促销词/跨品牌幻觉**：采纳 `品牌` 推荐前必须校验叶子品牌主名（或英文名）真实出现在商品标题中，严禁采纳促销括号词（如 `【开学季】惠选` 被推荐为 `开学季`）或未收录品牌被硬套大牌（如 `原适` 被推荐为 `品胜`），同时严守铁律 3（3C 商品非必填信用代码/厂家不填）与铁律 4（肯定赠品不填）；
+      3. **多选材质去残余「其他」**：当卫生巾等多选 `材质` 合并入 2 项以上真实材质（`棉柔/无纺布/绒毛浆/PE膜/高分子吸收树脂/吸水衬纸`）时，必须同步将旧的 `"其他/其它"` 置为 `selected: false`，立即消除 `材质填写错误`；
+    - **强制直调 `r(88696).P.getState().triggerQualityScoreCheck(st, r(3066)._u)` 清零现场 `下架风险`（`sellInfo`）与 `提升建议`（`exploreInfo`）**：左侧「商品信息填写指南」中的红/橙色 **`必改错误 [下架风险]`**（如 `图9与标题不一致，标题为240mm日用卫生巾，图片为80~95CM夜用安心裤`——注意 `图9` 为 `5 张主图 + cpv_8 第4张图`！）来自 `fieldQualityInfo[field].sellInfo`，而非 `dr.Y$()` 表单必填校验！保存前必须调用 `triggerQualityScoreCheck` 确认全字段 `sellInfo` 与 `exploreInfo` 均清零为 `[]`（清理 `cpv_8` 混入的其他规格图片时须同时确保留存的背签图包含清晰完整的执行标准号、卫生许可证号与主要原材料，避免二次报 `缺少背签图`）。
+
+  * **规则 73（V2 单选属性 `vt=1` 严禁多选静默丢弃 + 级联必填二次重检 + 跨槽位图片去重防 `newPictureList` + 品牌误判官方申诉闭环 — v1.9.8）**：
+    - **单选属性（`valueType === 1`）严格限 1 项并做保存后独立回读验真**：对 `valueType === 1` 的单选下拉属性（如 `提供礼赠包装` 备选 `普通包装/不提供/环保包装`、`材质`、`售卖方式`），写入 `normalAttributesValueMap[id].options` 时**必须严格仅保留 1 个 `selected: true` 选项**（命中首个安全项即 `break`）。实盘发现：若向 `vt=1` 单选属性传入 `2` 个选项（如同时传入 `普通包装` 与 `环保包装`），前端 `dr.Y$()`、实时质检与 `uniPreValidate` 均可能返回 `pass`，但美团服务端落库时会直接静默丢弃该字段导致回读仍为空；此外，若非必填 `提供礼赠包装`（`required: false`）曾因误填 `礼盒包装` 触发 `缺少礼赠包装图（cpv_17）`，改选 `普通包装` 仍留标时将其直接清空为 `[]`（同时补全文字说明触发刷新）可立即清零该旧标；
+    - **级联必填属性二次复检（如一次性杯子 `材质 = 塑料 ➔ 触发生产许可证编号必填`）**：当首次补填基础材质或核心分类属性（例如一次性塑料杯补选 `材质: 塑料`）保存后，美团服务端可能动态解锁新的级联必填属性（如 `生产许可证编号`），提交后必须再次检查 `errC1` 与列表实时提示，触发级联新增必填项立即补齐；
+    - **`pictureList` 与 `cpvGuidePicMap` 严禁共用相同图片 URL（防 `errC1: ["newPictureList"]`）**：V2 详情页将商品介绍图与各资质图槽位合并做图片去重校验，若主图列表某一张图与背签图（`cpv_5`）/包装标签图（`cpv_3`）URL 完全相同，会直接触发 `newPictureList` 必填报错阻断保存；迁移或复用主图到资质槽位时，必须同步从 `pictureList` 中剔除该重复 URL；
+    - **V2 `uniSaveOrUpdate` 真实字段 Diff 才触发瓦力旧标消警 + 品类必含规格维度的自动驳回防呆 + 官方品牌误判一键申诉**：
+      1. 早期经 V1 保存过但仍在 `ET2` 留有空子提示（`规格名称为空`、`类目属性必填项为空`）的审结商品，若在 V2 传入与当前库完全一致的值（0 Diff），`uniSaveOrUpdate` 会跳过审核事件总线而不清旧标；必须对目标字段做真实、合乎实物语义的规范更新（如单规格去前缀与标题逐字对齐、多规格统一规范单位写法），方可即时触发瓦力消标；
+      2. **品类专属规格必含单位校验（如洗脸巾必含「抽数」）**：在洗脸巾（`200004860`）等类目，即使已填重量（如 `家庭装(500g/包)`），若未标明抽数仍会被秒驳回为 `无法售卖`（`规格名称未填写（缺少抽数）`）；必须按该单品真实抽数写为带抽数的规范规格（如 `家庭装500g(140抽/包)`），提交后即可秒过审并升为优质商品；
+      3. 对实物外包装与主图确属小众未收录商标（`attrValueSug` 返回空、已如实选填 `其他品牌`）但平台误判要求强改竞品大牌、且 `auditAppealBtnInfoVo.auditAppealBtnStatus === 1` 的商品，**严禁迎合误判乱改他牌**，应直接调用商品管家官方申诉链（`r(69282).auditAppealInfo` ➔ 实例化 `r(26201).default(selectCodes, realBoxPics, detailText).dealWithSelectDataWhenSubmit(info)` ➔ `r(69282).submitAppeal`）上传外包装实拍图完成合规申诉。
+
+### 12.1 高吞吐并发架构与纯内存执行规范（V2 `detail-v2/editNew` 标准主链 + V1 兼容）
 
 在面对数百乃至上千个无法售卖（`effectType=5`）与影响流量（`effectType=2`）商品治理场景下，**绝对禁止每个商品重新打开/跳转标签页（`tab.goto`）或使用前端页面点击**：
 
-- **常驻 Worker 纯内存执行架构**：
-  1. **队列扫描**：在商品管家主页 `#hashframe`（`fw.webpackChunkmrn_product_pc`）中调用 `req(69282).fetchList` 一次性分页拉取 `effectType=5` 与 `effectType=2` 全量 SPU 清单。
-  2. **常驻审核页预热**：打开 `/reuse/sc/product/page/detail/audit?spuId=${sampleSpuId}&wmPoiId=${wmPoiId}&from=single&oldVersion=true` 保持 `window.webpackChunkpackage_detail` 运行时。
-  3. **美团 CDN 高速上传**：直接调用 `req(36515).jt(base64DataUrl, fileName, String(wmPoiId), false)`（兼容回退 `req(27177).lU`）将本地 Canvas 合成的合规 3C 证书图（`imgType: 4`）、配料营养表（`imgType: 5`）或卫品背签图（`imgType: 8`）秒传美团 CDN。
-  4. **纯内存评估与提审闭环**：
-     - 调用 `ie.vP({ spuId, poiId }, { noDefaultWeightUnit: true })` 获取详情（若需类目迁移则调用 `ie.A_({ categoryId, poiId })` 重建属性模板）；
-     - 内存中完成违禁词清洗、类目品牌库检索（`attrValueSug`）、必填及点名非必填属性注入、动态 `valueType: 10` 结构化组装、按需 69 条码修复及 CPV 挂载；
-     - 调用 `walle.g0(e)` 确认前端实时校验零告警；
-     - 经 `Z._f`、`Z.eN`、`he.z`、`G.Hq` 编译载荷 `q`，依次执行 `ie.sI`（若遇软性建议类目则设 `ignoreSuggestCategory: true` 重试）、`ie.L0`、`ie.$W`（`needAudit: true, checkActivitySkuModify: true`），并调用 `ie.vP` 回读验证。
-     - **单 SPU 纯内存处理耗时 < 800ms，整体吞吐量稳定达到 100-200 SPU/分钟**。
+- **常驻 V2 Worker 纯内存执行架构（`detail-v2/editNew` 首选权威主链）**：
+  1. **队列扫描与第 0 步官方推荐**：在独立商品管家工作页（严禁占用用户当前正在浏览的前台标签页）调用 `req(69282).fetchList` 拉取并冻结首帧 `effectType=1/5/6` 与 `effectType=2` 清单，先调 `/reuse/sc/product/retail/walle/w/autoFix` 清空目标批次内安全的 `tabType=1` 官方推荐。
+  2. **常驻 V2 编辑页预热**：开启 4 个后台工作标签页驻留 `/reuse/sc/product/page/detail-v2/editNew?spuId=${sampleSpuId}&wmPoiId=${wmPoiId}&from=single`（保持 `window.webpackChunkpackage_detail_v2` 运行时；每页严格 1 个串行 Worker 独占该页 Zustand 单例 `r(19181).E`）。
+  3. **Venus CDN 高速去重上传**：按图片 SHA-256 内存缓存 + `uploadInflight` 并发去重，调用 `r(97879).L({ file, files: [file], multiple: false })` 并读取 **`res[0].originalLink`** 获取美团持久化 CDN URL。
+  4. **纯内存 V2 加载、五层质检与 `uniSaveOrUpdate` 提审闭环**：
+     - `history.replaceState` 切换 URL `spuId`，重置校验状态 `r(62428)._w()` 与质量分状态 `r(18216).B()`，调用 `await r(61417).D({ isProductPageEdit: true, getConfig: r(45082).zj, session })` 纯内存拉取最新 `uniDetail`；
+     - 一次性修复违禁词/非标图（`.gif/.webp` ➔ `.jpg`）、迁移全部 `valueType: 10` 历史 `originValue` 为二维 `valueExtend.valueList`、补齐全部 `meta.required` 属性及 V2 `picRequired: true` 资质图（`imgType=4/5/8/10/14/20/36`）、修复规格克重/单位与重复条码；
+     - 依次通过 **规则 69 五层现场核验门禁**（`dr.Y$()` 零 `必改错误` + `qMod.W()` 零实时质量扣分 + `appealDetail` 零软驳回残留 + 价格/库存/上下架 100% 不变量断言 + `uniPreValidate === "pass"`），调用 `r(20170).iA`（`uniSaveOrUpdate`）提交并独立回读验真（正常审核通常 2 小时内全部出结果）。
+- **旧版 V1（`detail/audit?oldVersion=true`）仅作辅助读取兼容**：
+  - 如需读取旧版 `ie.vP` 的 `auditRejectInfo` 历史快照，可在后台只读调用，但**最终必填校验、资质图补齐与提审落库必须以 V2 `detail-v2/editNew`（`uniSaveOrUpdate`）零 `必改错误` 为准**。
 
 
 

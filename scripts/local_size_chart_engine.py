@@ -933,20 +933,30 @@ def build_size_chart_spec(item: dict[str, Any]) -> dict[str, Any]:
         assert_odin_safe_spec(spec)
         return spec
 
-    # 7. Pantyhose / leggings / stockings
+    # 7. Pantyhose / leggings / stockings (with maternity belly-support variant)
     if any(k in cat for k in ("打底袜", "丝袜", "美腿袜")) or any(
         k in name for k in ("连裤袜", "打底袜", "丝袜", "光腿", "过膝袜", "白丝", "黑丝")
     ):
-        fw = parsed["free_weight"] or "80-140"
-        spec = {
-            "archetype": "pantyhose",
-            "title": "详细尺码参考表",
-            "subtitle": f"{short} · 单位：cm / 斤",
-            "headers": ["尺码", "适用身高\n(cm)", "适用体重\n(斤)", "适用腰围\n(cm)", "适用臀围\n(cm)"],
-            "rows": [
+        is_maternity = any(k in name or k in cat for k in ("孕妇", "托腹", "孕期"))
+        fw = parsed["free_weight"] or ("90-150" if is_maternity else "80-140")
+        waist_header = "适用腹围\n(cm)" if is_maternity else "适用腰围\n(cm)"
+        rows = (
+            [
+                ["均码\n(孕早中期)", "152-168", "85-120", "75-110", "85-105"],
+                ["均码\n(孕中晚期)", "158-175", "115-150" if fw == "90-150" else fw, "95-135", "95-118"],
+            ]
+            if is_maternity
+            else [
                 ["均码\n(常规体型)", "150-165", "80-115", "58-78", "80-96"],
                 ["均码\n(高弹包容)", "163-175", "110-140" if fw == "80-140" else fw, "74-92", "92-110"],
-            ],
+            ]
+        )
+        spec = {
+            "archetype": "maternity_pantyhose" if is_maternity else "pantyhose",
+            "title": "详细尺码参考表",
+            "subtitle": f"{short} · 单位：cm / 斤",
+            "headers": ["尺码", "适用身高\n(cm)", "适用体重\n(斤)", waist_header, "适用臀围\n(cm)"],
+            "rows": rows,
             "col_weights": [1.3, 1.0, 1.0, 1.0, 1.0],
             "extra_note": color_note or f"高弹亲肤织造，适用体重范围 {fw} 斤，贴合不掉档",
         }
@@ -1227,7 +1237,27 @@ def build_size_chart_spec(item: dict[str, Any]) -> dict[str, Any]:
         assert_odin_safe_spec(spec)
         return spec
 
-    # 16. Pajamas / Sets / Thermal Sets / Robes
+    # 15b. Single-piece Bathrobes / Night-robes (no pants -> no 裤长 column)
+    if not is_multi_piece_set and (
+        any(k in cat for k in ("浴袍", "睡袍")) or any(k in name for k in ("浴袍", "睡袍", "浴裙"))
+    ):
+        fw = parsed["free_weight"] or "85-165"
+        spec = {
+            "archetype": "bathrobe",
+            "title": "详细尺码参考表",
+            "subtitle": f"{short} · 单位：cm / 斤",
+            "headers": ["尺码", "衣长\n(cm)", "胸围\n(cm)", "肩宽\n(cm)", "袖长\n(cm)", "适用身高\n(cm)", "建议体重\n(斤)"],
+            "rows": [
+                ["均码\n(女士参考)", "108", "116", "48", "50", "155-172", "85-130"],
+                ["均码\n(男士参考)", "112", "122", "52", "53", "165-182", "120-165" if fw == "85-165" else fw],
+            ],
+            "col_weights": [1.15, 0.85, 0.85, 0.85, 0.85, 1.05, 1.15],
+            "extra_note": color_note or "宽松系带浴袍版型，男女常规体型通用，自由调节腰带松紧",
+        }
+        assert_odin_safe_spec(spec)
+        return spec
+
+    # 16. Pajamas / Sets / Thermal Sets
     if any(k in cat for k in ("睡衣", "家居服", "套装", "制服", "保暖内衣", "睡袍", "浴袍", "健身服饰")) or any(
         k in name for k in ("两件套", "三件套", "套装", "睡衣", "睡袍")
     ):

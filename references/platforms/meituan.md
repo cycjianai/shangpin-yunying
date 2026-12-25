@@ -20,10 +20,11 @@
 ## 功能分支
 
 - 调价推送：`runtime_guided`；加载 `tasks/price-push.md` 与 [美团调价线索](../meituan.md)。
-- 商品名称/规格/条码/店内码编辑、全量快照新增与整店商品/分类清空：`runtime_guided`（全量复制/保存与逆序清店成熟协议）；加载 `tasks/product-editing.md` 与 [美团商品编辑、快照新增与整店清空](../meituan-product-editing.md)。
+- 商品名称/规格/条码/店内码编辑、批量主图/标题焕新、全量快照新增与整店商品/分类清空：`runtime_guided`（全量复制/保存与逆序清店成熟协议）；加载 `tasks/product-editing.md`、[美团商品编辑、快照新增与整店清空](../meituan-product-editing.md) 与 [批量焕新与美团直连类目属性回填合同](../batch-refresh-and-direct-attributes-v1.md)。
 - 医疗器械整店迁移：`runtime_guided`；加载 `tasks/medical-device-store-migration.md`，不得走闪购 payload。
-- 闪购不可售/影响流量治理与误判申诉：`implemented`；加载 `tasks/unavailable-one-pass.md`、[美团直连模块](../platform-meituan.md)（含 46 大治理规则）与 [尺码表本地零成本生成合同](../local-size-chart-generation-v1.md)（**开工首帧冻结固定批次后，第 0 步先用 `batch_use_recommendation.mjs` 调 `req(88988).submitAutoFix` 批点「影响流量 → 使用推荐（`tabType: 1`）」送分题秒变优质；其余缺图统一优先走 `scripts/local_size_chart_engine.py` + `scripts/local_qua_image_engine.py` 全品类本地零成本渲染，仅对儿童小金盾等极少数二审退回项兜底付费生图；不追赶运行期间新增商品，最终表格仅输出开工首帧固定批次**）。
-- 独立渠道属性与独立资质图模式：当前为 `planned`；不可借用不可售 writer 冒充实现。
+- 闪购不可售/影响流量治理与误判申诉：`implemented`；加载 `tasks/unavailable-one-pass.md`、[美团直连模块](../platform-meituan.md)（含 72 大治理规则）与 [尺码表本地零成本生成合同](../local-size-chart-generation-v1.md)（**开工首帧冻结固定批次后，第 0 步先用 `batch_use_recommendation.mjs` 调 `req(88988).submitAutoFix` 批点「影响流量 → 使用推荐（`tabType: 1`）」送分题秒变优质；主提审与校验强制以新版 V2 编辑器 `/reuse/sc/product/page/detail-v2/editNew`（`uniDetail` ➔ `uniPreValidate` ➔ `uniSaveOrUpdate`）为准，彻底迁移 `valueType: 10` 历史 `originValue` 并补齐 V2 `picRequired: true` 的 `imgType=10/20` 等全部必填资质图与五层实时质检；缺图统一优先走 `scripts/local_size_chart_engine.py` + `scripts/local_qua_image_engine.py` 全品类本地零成本渲染；不追赶运行期间新增商品，最终表格仅输出开工首帧固定批次**）。
+- 独立纯类目属性直连极速回填：`runtime_guided`；加载 `tasks/channel-attributes.md`、[批量焕新与美团直连类目属性回填合同](../batch-refresh-and-direct-attributes-v1.md) 与 [美团直连模块](../platform-meituan.md)（严格等待 `document.readyState === 'complete'` 与全部依赖 chunk 就绪、全局令牌桶 `<=5.5 req/s` 零滑块并发、共享类目无关子属性隔离、非目标七大域 0 差异断言，以及历史非法条码/下架驳回锁死态诚实划界）。
+- 独立资质图模式：当前为 `planned`；不可借用不可售 writer 冒充实现。
 
 ## 全量商品保存与快照极速新增核心规程（uniSave 协议）
 

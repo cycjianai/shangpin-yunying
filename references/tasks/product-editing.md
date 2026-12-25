@@ -1,7 +1,7 @@
 # 任务分支：商品信息与店内码编辑
 
-- 美团（`runtime_guided`）：完整读取 [美团商品编辑、快照新增与整店清空](../meituan-product-editing.md)。涵盖单品修改、全量快照/货盘批量新增复制（`batchSaveHqTags` + `uniSave` + 无条码 `allowUpcEmpty: "true"` + 三级自愈降级）以及已授权门店整店商品与两级店内分类树清空（`webpackChunkpackage_list` 下 `batchDeleteWithSpu` + 先二级子分类后一级父分类逆序 `_R(type: 2)`）。
-- 翱象（`implemented`）：完整读取 [翱象实战防坑指南](../platforms/aoxiang-playbook-and-pitfalls.md)，使用 `scripts/aoxiang_high_concurrency_product_engine.mjs` 执行，强制通过多规格四道防降级硬门禁。
+- 美团（`runtime_guided`）：完整读取 [美团商品编辑、快照新增与整店清空](../meituan-product-editing.md) 与 [批量焕新与美团直连类目属性回填合同](../batch-refresh-and-direct-attributes-v1.md)。涵盖单品修改、批量标题/主图焕新（原图二进制附件生图 + 16 宫格双图质检与纯正向纠错 + 零开关自动前置卖点分流与跨批 `SPU + 条码/店内码` 双层去重）、全量快照/货盘批量新增复制（`batchSaveHqTags` + `uniSave` + 无条码 `allowUpcEmpty: "true"` + 三级自愈降级）以及已授权门店整店商品与两级店内分类树清空（`webpackChunkpackage_list` 下 `batchDeleteWithSpu` + 先二级子分类后一级父分类逆序 `_R(type: 2)`）。
+- 翱象（`implemented`）：完整读取 [翱象实战防坑指南](../platforms/aoxiang-playbook-and-pitfalls.md) 与 [批量焕新与美团直连类目属性回填合同](../batch-refresh-and-direct-attributes-v1.md)，使用 `scripts/aoxiang_high_concurrency_product_engine.mjs` 执行，强制通过多规格四道防降级硬门禁；若用户仅要求批量转存翱象图床链接供导表使用，严格走纯媒体上传接口（0 次商品修改写入）。
 - 牵牛花（门店商品与主档商品维护红线）：若涉及牵牛花商品名称、主图或分类维护，必须严格区分**总部主档**与**门店自定义商品（`customizedNameFlag: true` / `customizedPicFlag: true`）**——严禁将门店自定义强制改为“跟随总部”，也严禁在主档用 `coverToStore: 1` 级联覆盖自定义门店的名称或图片；有自定义的门店必须单独调用 `/qnh-gw3/api/product/store/update` 按该门店当前自定义信息维护。
 - 饿了么等其他平台：未注册独立 writer，不得套用美团或翱象保存链。
 

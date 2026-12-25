@@ -3,28 +3,40 @@ import assert from 'node:assert/strict';
 import {
   applySkuSpecWriteback,
   buildShelfLifeOption,
+  buildV2StructuredVt10Option,
   classify3CMandatory,
+  classifyBarcodeMismatchRoute,
   extractBrandCandidates,
   filterToInitialCohort,
+  findNonStandardImageUrls,
+  isLegacyV2OriginValueUnmigrated,
+  isSafeV2CategoryAttrSuggest,
   isStrictGiftAttr,
   isTempAuditTabUrl,
   isUsbHandheldFanExemptFrom3c,
   isValidCommercialEan13,
   matchStrictBrandSuggestion,
+  normalizeNumericOnlyFreeTextValue,
   parseAttrValueSugList,
   parseWalleProblemsIncludingEmpty,
   parseXRayAuditRejectInfo,
   pruneConflictingMediaIndices,
   purgeAcceptedRecsFromCatMap,
+  replaceTranscodedImageUrls,
   resolveAuditImageSlot,
+  resolveChineseBeerStandardSpecs,
   resolveFullAuditImageSlot,
+  resolveMainImageFrameStrategy,
   resolveMedicalDeviceOverrides,
+  resolvePromptedCpvForceOverwriteTypes,
   sanitizeOcrUnitAndRandomTokens,
   selectConcreteAttributeOption,
   selectSanitaryPadMaterials,
   selectSanitarySurfaceOption,
   shouldRepairInReviewItem,
   shouldUseCustomTextOverride,
+  stripResidualOtherFromMultiMaterialOptions,
+  syncLivePriceStockAndCompareInvariants,
   VERIFIED_MFR_CREDIT_MAP,
 } from './v19_guards.mjs';
 
@@ -217,4 +229,120 @@ assert.deepEqual(pr3.mainPics, ['m0_only']); // never empties mainPics
 const purged = purgeAcceptedRecsFromCatMap({ '29128845402': { id: 200005239 }, '29120000001': { id: 200001382 } }, ['29128845402']);
 assert.deepEqual(purged, { '29120000001': { id: 200001382 } });
 
-console.log(JSON.stringify({ ok: true, suite: 'v19_guards', tests: 83 }));
+// 18. v1.9.8 Object-shaped sellAttributesValueMap, expanded Class II NMPA brands, .gif/.webp transcode guard,
+//     live ie.jn price/stock pre-sync & unit normalization invariant, 3-way barcode mismatch router,
+//     主体占比较小 vs 未完整展示 router, and GS1 8°P beer specs
+const objSellMap = {
+  1200004519: {
+    id: 1200004519,
+    name: '售卖规格',
+    options: [{ id: 'customized_attr_value_12毫升', valueId: 'customized_attr_value_12毫升', name: '12毫升', label: '12毫升', value: '12毫升' }],
+    optionsMap: {},
+  },
+};
+const skuObjTest = { id: '901', spec: '12毫升', specName: '12毫升', categoryAttrList: [{ id: 'customized_attr_value_12毫升', parentName: '售卖规格', value: '12毫升' }] };
+applySkuSpecWriteback(skuObjTest, '120ml/瓶', objSellMap, 1);
+assert.equal(objSellMap[1200004519].options[0].value, '120ml/瓶');
+assert.ok(objSellMap[1200004519].optionsMap['customized_attr_value_120ml/瓶']);
+
+const pleAttrs = [
+  { name: '医疗器械分类', options: [{ name: 'I 类' }, { name: 'II 类' }], selected: [] },
+  { name: '注册证编号/备案凭证编号', options: [], selected: [{ name: '详见内包装' }] },
+  { name: '医疗器械生产许可证/备案编号', options: [], selected: [] },
+  { name: '生产企业名称', options: [], selected: [] },
+];
+const ple = resolveMedicalDeviceOverrides('倍力乐大号超薄避孕套10只/盒', '倍力乐', '10只/盒', pleAttrs);
+assert.equal(ple['医疗器械分类'], 'II 类');
+assert.equal(ple['注册证编号/备案凭证编号'], '桂械注准20172180041');
+const david = resolveMedicalDeviceOverrides('大卫 早早孕(HCG)检测试纸 2条/盒', '大卫', '2条/盒', pleAttrs);
+assert.equal(david['医疗器械分类'], 'II 类');
+assert.equal(david['注册证编号/备案凭证编号'], '粤械注准20152400626');
+
+const prodWithGif = {
+  pictureList: ['http://p0.meituan.net/sgopen/a1.gif', 'http://p0.meituan.net/sgopen/a2.jpg'],
+  pictureContentList: ['https://p1.meituan.net/sgopen/d1.webp?w=790&h=1000'],
+  cpvGuidePicMap: { '10': { urlList: ['http://p0.meituan.net/sgopen/c1.png'] } },
+};
+assert.equal(findNonStandardImageUrls(prodWithGif).length, 2);
+const repCnt = replaceTranscodedImageUrls(prodWithGif, {
+  'http://p0.meituan.net/sgopen/a1.gif': 'http://p0.meituan.net/shangouproductapi/a1_clean.jpg',
+  'http://p1.meituan.net/sgopen/d1.webp': 'http://p0.meituan.net/shangouproductapi/d1_clean.jpg',
+});
+assert.equal(repCnt, 2);
+assert.equal(prodWithGif.pictureList[0], 'http://p0.meituan.net/shangouproductapi/a1_clean.jpg');
+assert.equal(prodWithGif.pictureContentList[0], 'http://p0.meituan.net/shangouproductapi/d1_clean.jpg?w=790&h=1000');
+
+const auditProd = { skuList: [{ id: '1', price: { value: 25.99, unit: '个' }, stock: 15, sellStatus: 0 }] };
+const liveBefore = { skuList: [{ id: '1', price: { value: 25.99, unit: '个' }, stock: 12, sellStatus: 0 }] };
+const liveAfter = { skuList: [{ id: '1', price: { value: 25.99, unit: '份' }, stock: 12, sellStatus: 0 }] };
+const inv = syncLivePriceStockAndCompareInvariants(auditProd, liveBefore, liveAfter);
+assert.equal(auditProd.skuList[0].stock, 12); // stale audit stock 15 overwritten with live stock 12
+assert.equal(inv.ok, true); // unit normalization '个' -> '份' does not false-fail numeric price invariant
+
+assert.equal(classifyBarcodeMismatchRoute({ name: '老雪12°P啤酒 500ml*12听', skuList: [{ id: 1 }, { id: 2 }] }, '条形码不符'), 'multi_sku_title_spec_conflict');
+assert.equal(classifyBarcodeMismatchRoute({ name: '激薄避孕套10只装', skuList: [{ id: 1, upc: '4547691689726' }] }, '商品图片所示信息与商品标题存在信息冲突'), 'image_or_title_spec_conflict');
+assert.equal(classifyBarcodeMismatchRoute({ name: '勇闯天涯啤酒500ml*3罐', skuList: [{ id: 1, upc: '6921317905122' }] }, '条形码对应单听装'), 'replace_or_allow_empty_upc');
+
+assert.deepEqual(resolveMainImageFrameStrategy('商品图片:商品主体占比较小', [0, 0, 6]), { action: 'promote_white_bg_packshot', promoteMainIndex: 3 });
+assert.deepEqual(resolveMainImageFrameStrategy('商品图片:商品主体占比较小', [0, 1, 0]), { action: 'crop_zoom_subject', targetFillRatio: 0.84 });
+assert.deepEqual(resolveMainImageFrameStrategy('商品图片:商品主体未完整展示', [6]), { action: 'pad_full_frame', targetFillRatio: 0.82 });
+
+assert.deepEqual(resolveChineseBeerStandardSpecs('雪花勇闯天涯 8°P啤酒 500ml/罐'), { shelfLifeDays: '360', alcohol: '≥3.0', wort: '8' });
+assert.deepEqual(resolveChineseBeerStandardSpecs('雪花 勇闯天涯8.0°P啤酒 500ml*12瓶 整箱装', '500ml*12瓶'), { shelfLifeDays: '180', alcohol: '≥3.0', wort: '8.0' });
+assert.deepEqual(resolveChineseBeerStandardSpecs('雪花 经典老雪12°P浓色醇香啤酒 整箱装', '640ml*12瓶'), { shelfLifeDays: '270', alcohol: '≥4.7', wort: '12' });
+assert.deepEqual(resolveChineseBeerStandardSpecs('雪花 经典老雪12°P浓色醇香啤酒 500ml*12罐'), { shelfLifeDays: '360', alcohol: '≥4.7', wort: '12' });
+assert.deepEqual(resolveChineseBeerStandardSpecs('雪花 勇闯天涯SuperX 8.0°P啤酒 500ml*12听'), { shelfLifeDays: '360', alcohol: '≥3.0', wort: '8.0' });
+assert.deepEqual(resolveChineseBeerStandardSpecs('雪花 勇闯天涯SuperX 9.0°P啤酒 500ml*12听'), { shelfLifeDays: '360', alcohol: '≥3.1', wort: '9.0' });
+assert.deepEqual(resolveChineseBeerStandardSpecs('崂山啤酒 清爽型 500mlx12罐/箱 听装8°P'), { shelfLifeDays: '365', alcohol: '≥3.1', wort: '8' });
+assert.deepEqual(resolveChineseBeerStandardSpecs('乌苏啤酒 红乌苏11°P啤酒 620ml/瓶', '620ml*1瓶'), { shelfLifeDays: '270', alcohol: '≥4.0', wort: '11' });
+
+// 19. V2 `detail-v2/editNew` legacy `originValue` detection, 2D `valueExtend.valueList` vt=10 builder, & numeric-only vt=3 normalizer
+const fabricMeta = {
+  id: 1200004753,
+  name: '面料成分',
+  valueType: 10,
+  required: true,
+  valueFormatTypes: [{ type: 1 }],
+  valueFormat: [
+    { sequence: 1, type: 1 },
+    { sequence: 2, type: 4, numberMin: 1, numberMax: 100 },
+    { sequence: 3, type: 5, inputTypeSelect: [{ unitCode: 100, unitName: '%' }] },
+  ],
+};
+assert.equal(isLegacyV2OriginValueUnmigrated(fabricMeta, { options: [], originValue: '涤纶(聚酯纤维)' }), true);
+const builtFabric = buildV2StructuredVt10Option(fabricMeta, '涤纶(聚酯纤维)', '惠选 堆堆袜套 均码/双 白色', '白色');
+assert.equal(builtFabric.value, '聚酯纤维100%');
+assert.equal(builtFabric.valueExtend.valueList[0].length, 3);
+assert.equal(isLegacyV2OriginValueUnmigrated(fabricMeta, { options: [builtFabric] }), false);
+
+const packCountMeta = {
+  id: 1200256708,
+  name: '包装规格（只装）',
+  valueType: 10,
+  required: true,
+  valueFormatTypes: [{ type: 1 }],
+  valueFormat: [
+    { sequence: 1, type: 4, numberMin: 1, numberMax: 200 },
+    { sequence: 2, type: 5, inputTypeSelect: [{ unitCode: 201, unitName: '只' }] },
+  ],
+};
+const builtPack = buildV2StructuredVt10Option(packCountMeta, '', '倍力乐 XXL大号避孕套 10只/盒', '10只/盒');
+assert.equal(builtPack.value, '10只');
+assert.equal(builtPack.valueExtend.valueList[0][0].value, '10');
+
+assert.equal(normalizeNumericOnlyFreeTextValue({ name: '电源线长（m）', valueType: 3 }, '1m'), '1');
+assert.equal(normalizeNumericOnlyFreeTextValue({ name: '产品名称', valueType: 3 }, '1m数据线'), '1m数据线');
+assert.deepEqual(resolvePromptedCpvForceOverwriteTypes(['商品图片质量差:缺少包装标签图']), [3]);
+assert.deepEqual(resolvePromptedCpvForceOverwriteTypes(['缺少配料表', '缺少尺码表']), [5, 14]);
+assert.equal(isSafeV2CategoryAttrSuggest({ id: 1200000088, name: '品牌', required: false }, [{ valueName: '开学季' }], '【开学季】 惠选 男士速干五分短裤'), false);
+assert.equal(isSafeV2CategoryAttrSuggest({ id: 1200000088, name: '品牌', required: true }, [{ valueName: '品胜（PISEN）' }], '原适 小冰充45W氮化镓快充充电器套装'), false);
+assert.equal(isSafeV2CategoryAttrSuggest({ id: 1200000088, name: '品牌', required: true }, [{ valueName: '尤妮佳（unicharm）,苏菲（SOFY）' }], '苏菲 口袋魔法日用卫生巾240mmx10片'), true);
+assert.equal(isSafeV2CategoryAttrSuggest({ id: 1200000088, name: '品牌', required: true }, [{ valueName: '杰士邦（jissbon）,第六感（SIXSEX）' }], '第6感 玻尿酸避孕套'), true);
+const cleanedMat = stripResidualOtherFromMultiMaterialOptions([
+  { name: '棉柔', selected: true },
+  { name: '无纺布', selected: true },
+  { name: '其他', selected: true },
+]);
+assert.deepEqual(cleanedMat.filter(x => x.selected).map(x => x.name), ['棉柔', '无纺布']);
+
+console.log(JSON.stringify({ ok: true, suite: 'v19_guards', tests: 115 }));

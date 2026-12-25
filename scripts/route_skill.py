@@ -134,7 +134,7 @@ def infer_task(request_text: str) -> tuple[str | None, list[str]]:
         candidates.add("headquarters_price_fill")
     if contains(text, r"调价", r"价格推送", r"目标价", r"target_price", r"活动价", r"修改原价"):
         candidates.add("price_push")
-    if contains(text, r"店内码", r"商品名称编辑", r"修改商品名", r"修改规格", r"修改条码", r"商品信息编辑", r"商品新增", r"创建商品", r"全店复制", r"快照导入", r"商品保存", r"商品信息保存", r"批量新增", r"unisave", r"整店清空", r"清空.*(?:商品|分类)", r"删除.*(?:全部商品|所有商品|店内分类)", r"(?:个商品|全部商品).*删除", r"调整.*类目", r"修改.*类目", r"错放类目", r"类目调整"):
+    if contains(text, r"店内码", r"商品名称编辑", r"修改商品名", r"标题焕新", r"主图焕新", r"图床转存", r"转存.*图床", r"跨批去重", r"修改规格", r"修改条码", r"商品信息编辑", r"商品新增", r"创建商品", r"全店复制", r"快照导入", r"商品保存", r"商品信息保存", r"批量新增", r"unisave", r"整店清空", r"清空.*(?:商品|分类)", r"删除.*(?:全部商品|所有商品|店内分类)", r"(?:个商品|全部商品).*删除", r"调整.*类目", r"修改.*类目", r"错放类目", r"类目调整"):
         candidates.add("product_editing")
     if contains(text, r"资质图", r"专项图", r"配料营养图", r"背签图", r"3c证书", r"吊牌", r"洗唛", r"尺码表", r"缺少尺码表", r"尺码图"):
         candidates.add("qualification_images_only")

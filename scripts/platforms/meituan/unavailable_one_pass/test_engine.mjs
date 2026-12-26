@@ -5,6 +5,7 @@ import {
   UNAVAILABLE_CARD_EFFECT_TYPES,
   buildAppealPayload,
   buildAuditUrl,
+  buildV2EditUrl,
   buildQualificationSaveExpression,
   buildSaveExpression,
   classifyPostSubmitState,
@@ -29,6 +30,9 @@ const issues = issueItems({ optimizedInfoList: [{ optimizedFieldList: [{ fieldNa
 assert.equal(issues.filter((x) => x.type === 'qualification_image').length, 1);
 assert.match(buildAuditUrl('https://shangoue.meituan.com/reuse/sc/product/page/detail/audit?spuId=1&wmPoiId=2', '12345', '67890'), /spuId=12345/);
 assert.match(buildAuditUrl('https://shangoue.meituan.com/reuse/sc/product/page/detail/audit?spuId=1&wmPoiId=2', '12345', '67890'), /oldVersion=true/);
+assert.match(buildV2EditUrl('12345', '67890'), /detail-v2\/editNew/);
+assert.match(buildV2EditUrl('12345', '67890'), /sourceId=4/);
+assert.match(buildV2EditUrl('12345', '67890'), /editSource%22%3A8/);
 assert.throws(() => validateSafePlan({ spu_id: '1', clear_invalid_barcode: true }, issues), /not_authorized/);
 assert.throws(() => validateSafePlan({ spu_id: '1', cpv_updates: [{ picture_type: 4, title: '3C证书', urls: ['https://x'] }] }, issues), /authoritative/);
 assert.throws(() => validateSafePlan({ spu_id: '1', cpv_updates: [{ picture_type: 5, title: '配料图', urls: ['https://x'], placement: 'replace' }] }, issues), /placement/);
@@ -79,4 +83,4 @@ const appealPayload = buildAppealPayload({
 assert.equal(JSON.parse(appealPayload.auditAppealInfo).odinAuditAppealItem.auditAppealReasonBlock[0].auditAppealReasonList[0].isSelected, 1);
 assert.throws(() => buildAppealPayload({ appealInfo: {}, reasonCodes: [352], detailText: 'x', wmPoiId: '1000001', btnStatus: 2 }), /appeal_already_submitted/);
 
-console.log(JSON.stringify({ ok: true, tests: 30 }));
+console.log(JSON.stringify({ ok: true, tests: 33 }));

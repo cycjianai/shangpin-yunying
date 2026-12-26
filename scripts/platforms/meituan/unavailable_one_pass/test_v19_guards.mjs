@@ -2,11 +2,14 @@
 import assert from 'node:assert/strict';
 import {
   applySkuSpecWriteback,
+  assertV2PatchFieldsValid,
   buildShelfLifeOption,
   buildV2StructuredVt10Option,
   classify3CMandatory,
   classifyBarcodeMismatchRoute,
+  enforceSingleSelectOptionLimit,
   extractBrandCandidates,
+  filterSafeAutoFixCandidates,
   filterToInitialCohort,
   findNonStandardImageUrls,
   isLegacyV2OriginValueUnmigrated,
@@ -16,6 +19,7 @@ import {
   isUsbHandheldFanExemptFrom3c,
   isValidCommercialEan13,
   matchStrictBrandSuggestion,
+  normalizeMedicalSpecModelValue,
   normalizeNumericOnlyFreeTextValue,
   parseAttrValueSugList,
   parseWalleProblemsIncludingEmpty,
@@ -33,6 +37,7 @@ import {
   selectConcreteAttributeOption,
   selectSanitaryPadMaterials,
   selectSanitarySurfaceOption,
+  shouldContinueQualityListPagination,
   shouldRepairInReviewItem,
   shouldUseCustomTextOverride,
   stripResidualOtherFromMultiMaterialOptions,
@@ -345,4 +350,34 @@ const cleanedMat = stripResidualOtherFromMultiMaterialOptions([
 ]);
 assert.deepEqual(cleanedMat.filter(x => x.selected).map(x => x.name), ['棉柔', '无纺布']);
 
-console.log(JSON.stringify({ ok: true, suite: 'v19_guards', tests: 115 }));
+// 20. v1.10.0 V2 productTextDesc guard, vt=1 single-select limit, ET7 pagination fix, medical spec normalization, & Step-0 every-pass autoFix filter
+assert.equal(assertV2PatchFieldsValid({ description: 'dead v1 field' }).ok, false);
+assert.equal(assertV2PatchFieldsValid({ productTextDesc: '规范商品说明' }).ok, true);
+
+const singleLimited = enforceSingleSelectOptionLimit(
+  { name: '提供礼赠包装', valueType: 1 },
+  [{ name: '普通包装', selected: true }, { name: '环保包装', selected: true }],
+);
+assert.equal(singleLimited.length, 1);
+assert.equal(singleLimited[0].name, '普通包装');
+
+assert.equal(shouldContinueQualityListPagination(97, 1, 100, 184), true);
+assert.equal(shouldContinueQualityListPagination(84, 2, 100, 184), false);
+assert.equal(shouldContinueQualityListPagination(0, 2, 100, 184), false);
+
+assert.equal(normalizeMedicalSpecModelValue('1片×1袋/袋'), '1片/袋');
+assert.equal(normalizeMedicalSpecModelValue('10片×1盒/盒'), '10片/盒');
+assert.equal(normalizeMedicalSpecModelValue('10只/盒'), '10只（1盒装）');
+assert.equal(normalizeMedicalSpecModelValue('单人份装/盒'), '1人份/盒');
+assert.equal(normalizeMedicalSpecModelValue('1件装', '人绒毛膜测定试纸 1人份/盒'), '1人份/盒');
+
+const autoFixFiltered = filterSafeAutoFixCandidates([
+  { id: '101', name: '糖果', auditInfo: { bizAuditStatus: 2 }, walleProblemItemDetail: { recommendItems: [{ name: '商品类目', value: '散装糖果' }] } },
+  { id: '102', name: '圈外新增商品', auditInfo: { bizAuditStatus: 2 }, walleProblemItemDetail: { recommendItems: [{ name: '商品类目', value: '零食' }] } },
+  { id: '103', name: '在审商品', auditInfo: { bizAuditStatus: 6 }, walleProblemItemDetail: { recommendItems: [{ name: '商品类目', value: '零食' }] } },
+  { id: '104', name: '洗发水', auditInfo: { bizAuditStatus: 2 }, walleProblemItemDetail: { recommendItems: [{ name: '提供礼赠包装', value: '礼盒装' }] } },
+  { id: '105', name: '整颗苹果', auditInfo: { bizAuditStatus: 2 }, walleProblemItemDetail: { recommendItems: [{ name: '商品类目', value: '鲜果切' }] } },
+], { frozenIds: ['101', '103', '104', '105'], inReviewIds: [] });
+assert.deepEqual(autoFixFiltered.map(x => x.id), ['101']);
+
+console.log(JSON.stringify({ ok: true, suite: 'v19_guards', tests: 127 }));

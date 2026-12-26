@@ -141,6 +141,23 @@ export function buildAppealPayload({ appealInfo, reasonCodes = [], detailText = 
   };
 }
 
+export function buildV2EditUrl(spuId, wmPoiId, opts = {}) {
+  const id = String(spuId || '').trim();
+  const store = String(wmPoiId || '').trim();
+  if (!/^\d{5,20}$/.test(id) || !/^\d{5,20}$/.test(store)) throw new Error('audit_identity_invalid');
+  const sourceId = String(opts.sourceId ?? '4');
+  const routerTagId = String(opts.routerTagId ?? '20');
+  const params = new URLSearchParams({
+    spuId: id,
+    wmPoiId: store,
+    sellerCenter: JSON.stringify({ editSource: 8 }),
+    hasPostMessage: 'true',
+    routerTagId,
+    sourceId,
+  });
+  return `https://shangoue.meituan.com/reuse/sc/product/page/detail-v2/editNew?${params.toString()}`;
+}
+
 export function buildAuditUrl(templateUrl, spuId, wmPoiId) {
   const url = new URL(templateUrl);
   if (url.hostname !== 'shangoue.meituan.com' || !/\/reuse\/sc\/product\/page\/detail\/audit$/.test(url.pathname)) {

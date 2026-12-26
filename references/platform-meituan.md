@@ -45,24 +45,23 @@ QNH 的 `channelId=100` 当成美团直连适配器。纯类目属性直连回�
 计数商品必须退出无法售卖、审核失败、违规删除/平台下架和本任务要求的影响流量集合，同时不得因本轮编辑新进入任一
 影响流量集合。报告固定为 `verified_cleared / verified_target`，并分列 processed、materialized、waiting review 和 blocked。
 
-## 2. 固定快速路径
+## 2. 固定快速路径（v1.10.0 新版 V2 唯一主链 + 每轮必先清双层“使用全部推荐”）
 
 ```text
 身份预检
-→ 页面接口冻结各状态全集与原始 cohort
-→ 批量读取优化项、审核原文和官方完整详情
-→ 解析全部当前原因并做全字段/全图片一致性预检
-→ 每 SPU 合并成唯一 one-pass 计划
-→ canary 后按实测稳定窗口扩量
-→ 页面官方三段保存并触发复审
-→ 精确 SPU 官方详情强回读
-→ 复扫无法售卖/审核未通过/影响流量
-→ 同因自纠、新因增量计划、稳定双快照
-→ 输出平台无关事件给统一 Excel 导出器
+→ 页面接口冻结各状态全集与开工首帧原始 cohort（默认不追赶运行期间新增商品）
+→ 【第 0 步·每次启动及每次定时复查必跑】先扫目标 cohort 在「影响流量 → 可使用推荐（tabType: 1）」的全部最新官方推荐，经安全门禁过滤赠品/果切陷阱后立即调用 req(88988).submitAutoFix 全部一键点掉
+→ 后台静默标签页（Target.createTarget({ background: true })，每 6～8 品自动轮换防冻结）直进新版 V2 详情页 detail-v2/editNew（sourceId=4，彻底废除首轮走旧版 &oldVersion=true）
+→ 【每品开场必跑】调用 r(33046).hn.getState().triggerAllSuggest({}) 安全点掉页内「类目属性 → 使用全部推荐」
+→ 一次性合并迁移全部 vt=10 历史 originValue、补齐 V2 picRequired: true 隐藏资质图、清洗非标图/冲突图、写入真实文字详情 productTextDesc（严禁写死字段 description）、规范规格型号与单选 vt=1 限 1 项
+→ V2 五层现场零报错核验（dr.Y$() === [] + triggerQualityScoreCheck 零 sellInfo 下架风险与零 exploreInfo 提升建议 + 价格/库存/上下架 100% 不变量锁 + uniPreValidate === "pass"）
+→ canary 首单回读无损后扩量并发 → uniSaveOrUpdate 提交 → ni.D 独立强回读验真
+→ 定时 30 分钟复查（每次复查启动前同样先扫并点掉最新「可使用推荐 tabType: 1」与页内推荐）→ 同因自纠、新因增量计划、稳定双快照
+→ 输出平台无关事件给统一 Excel 导出器（或按用户指定列格式导出）
 ```
 
 严禁逐商品模拟点击读取和保存。登录、验证码和平台没有等价接口的人工确认才允许 UI 操作。列表、详情、规划、
-保存和复扫优先在当前登录页面 Main World 中复用平台官方 webpack/H5guard 能力。
+保存和复扫优先在当前登录页面 Main World 中复用平台官方 webpack/H5guard 能力；**所有新开后台工作标签页必须携带 `background: true` 绝不抢占用户桌面焦点**。
 
 ## 3. 页面官方接口合同
 
@@ -79,12 +78,16 @@ QNH 的 `channelId=100` 当成美团直连适配器。纯类目属性直连回�
    - 若由外部自动化工具已拉起，必须在页面加载前通过 CDP `Page.addScriptToEvaluateOnNewDocument` 注入 `delete Object.getPrototypeOf(navigator).webdriver; Object.defineProperty(navigator, 'webdriver', { get: () => undefined });` 并刷新页面，否则美团 Yoda 安全风控将直接返回 `{"status":0,"data":null,"error":{"code":121056,"message":"请求异常,拒绝操作"}}` 阻断验证码与登录。
 3. 两者都不可用时失败关闭；UI 视觉控制只用于登录、验证码或没有正式接口的人工确认，不作为批量 reader/writer。
 
-页面识别不能只看顶层标题。美团商品管家通常是顶层商家页 + `hashframe`，审核编辑又会打开 `iframe-modal`。
-必须同时验证：顶层域名、商品管家 frame 域名/路由、`wmPoiId`、可见门店以及页面官方模块。审核编辑正式内容为
-`/reuse/sc/product/page/detail/audit?spuId=${spuId}&wmPoiId=${wmPoiId}&from=single&oldVersion=true`（**必须显式携带 `&oldVersion=true`！** 若缺少 `&oldVersion=true`，现网前端路由会自动重定向至 `/reuse/sc/product/views/product/detail-v2/editNew`，该新版页面不加载 `window.webpackChunkpackage_detail`，导致所有 Webpack 模块注入报错 `detail_chunk_missing`）。同会话初始化一个 worker 后，可用当前原生
-`ie.vP({ spuId, poiId }, { noDefaultWeightUnit: true })` 对 cohort SPU 调用详情读取，无需为每个商品新开标签页。
+页面识别不能只看顶层标题。美团商品管家通常是顶层商家页 + `hashframe`（注意顶层页面可能同时挂载多个 `iframe`，如 `ai_beautification`，查找商品管家模块时必须按包含 `webpackChunkmrn_product_pc` 精确过滤，严禁盲取首个 `iframe`）。
+必须同时验证：顶层域名、商品管家 frame 域名/路由、`wmPoiId`、可见门店以及页面官方模块。
 
-每次通过 `window.webpackChunkpackage_detail.push([[Math.floor(Math.random() * 1e9)], {}, r => { req = r; }])` 获取 `req` 时，**必须使用随机整数 Chunk ID**（严禁重复使用固定数字如 `999999`，否则 Webpack 5 会因 chunk 已注册而静默跳过回调导致 `req` 为 `undefined`）。
+**🔴 新版 V2 唯一主编辑与提审入口（v1.10.0 强制标准，彻底废除旧版 `&oldVersion=true` 主写路径）**：
+- 现网点击「立即修改」后的唯一正式编辑页为新版 **V2 商品详情页**：
+  `/reuse/sc/product/page/detail-v2/editNew?spuId=${spuId}&wmPoiId=${wmPoiId}&sellerCenter=%7B%22editSource%22%3A8%7D&hasPostMessage=true&routerTagId=20&sourceId=4`（挂载 `window.webpackChunkpackage_detail_v2`，加载 `uniDetail`，提交 `uniPreValidate` ➔ `uniSaveOrUpdate`）。
+- **严禁再用旧版 `/reuse/sc/product/page/detail/audit?...&oldVersion=true`（`webpackChunkpackage_detail` / `ie.vP` / `ie.$W`）作为美团体检首轮或最终提审写入路径！** 实盘血泪教训：旧版编辑器完全看不到 V2 `valueType: 10` 历史 `originValue` 红字必改错、看不到 V2 新增 `picRequired: true` 强制资质图（`imgType=10/20`）、也拉不出页内「类目属性 → 使用全部推荐」和 `sellInfo` 下架风险提示，走旧版会导致上百个商品表面提交成功却长期卡在审核中无法变优质。旧版 `&oldVersion=true` 现仅降级为必要时只读查看历史 `auditRejectInfo` 的辅助兼容通道。
+- **后台静默打开与防冻结轮换**：通过浏览器主 WebSocket 调 `Target.createTarget({ url, background: true })` 开启后台静默 V2 标签页（绝不抢用户当前焦点），每页 1 个串行 Worker 独占单例 `formStore.E`，**每处理 6～8 个商品（或单品超时 25～35s）自动关闭并重建新后台标签页**以防 Chrome 后台休眠节流冻结，且在 `finally {}` 中严格只关闭脚本自建的 `targetId`。
+
+每次通过 `window.webpackChunkpackage_detail_v2.push([[Math.floor(Math.random() * 1e9)], {}, r => { req = r; }])`（或 `webpackChunkmrn_product_pc`）获取 `req` 时，**必须使用随机整数 Chunk ID**（严禁重复使用固定数字如 `999999`，否则 Webpack 5 会因 chunk 已注册而静默跳过回调导致 `req` 为 `undefined`）。
 
 导航后必须等待 `DOMContentLoaded` 和静默窗口，再确认 lazy chunk 已注册后只初始化一次。过早 require 模块会把空导出
 写入 webpack cache；该 worker 必须回收重建，不能在同一被污染页面反复轮询。
@@ -92,43 +95,53 @@ QNH 的 `channelId=100` 当成美团直连适配器。纯类目属性直连回�
 ### 3.1 身份与读取
 
 - 当前页面必须是美团商家域，冻结 `wmPoiId + spuId + tab_id + document_epoch + fence`。
-- 列表接口在顶层页面 `#hashframe`（或直开商品管家页上下文 `webpackChunkmrn_product_pc`）中调用 `req(69282).fetchList({ effectType, pageNum, pageSize, wmPoiId })`。**注意响应数组字段名为 `res.spus`（元素主键为 `id`、`name`），而非商品列表页的 `productList`**。
+- 列表接口在顶层页面商品管家 `iframe`（`webpackChunkmrn_product_pc`）中调用 `req(69282).fetchList({ effectType, pageNum, pageSize, wmPoiId, tabType })`。**注意响应数组字段名为 `res.spus`（元素主键为 `id`、`name`），而非商品列表页的 `productList`**。
+- **🔴 分页终止硬防呆（`shouldContinueQualityListPagination`）**：美团服务端（尤其是 `effectType: 7` 审核中队列）在返回分页结果时会做后端二次过滤，导致**单页 `spus.length < pageSize`（例如 `pageSize=100` 时第 1 页返回 `97` 条）但实际 `totalCount=184`、第 2 页仍有 `84` 条**！严禁写 `if (spus.length < pageSize) break;` 提前截断，必须以 `spus.length === 0 || pageNum * pageSize >= totalCount` 判停。
+- **审核态与申诉态嵌套字段精确路径**：审核状态位于 `row.auditInfo`（`bizAuditStatus`、`odinAuditStatus`、`composeAuditSubmitTime`、`composeAuditFinishTime`），申诉状态区分 `row.auditAppealBtnInfoVo.auditAppealStatus`（`1` = 申诉审核中）与 `auditAppealBtnStatus`（`1` = 可申诉，`2` = 灰显“每条审核结果仅可申诉1次”）。
 - **`effectType` 全枚举映射与首页卡片复合求和关系（现网实测铁律）**：
   - `fetchHomePage` 返回的“无法售卖”卡片虽标 `effectType: 1`，但**首页“无法售卖”卡片总数 = `effectType: 1`（基础不可售）+ `effectType: 5`（审核驳回/未通过）+ `effectType: 6`（违规被平台删除记录）三者之和**！只扫 `effectType: 5` 会漏掉 `effectType: 6` 导致看板尾数无法对账；
-  - `effectType: 2`：影响流量（问题明细位于 `spu.walleProblemItemDetail.problemItemDetails[].qualityScorePromptList`）；
+  - `effectType: 2`：影响流量（问题明细位于 `spu.walleProblemItemDetail.problemItemDetails[].qualityScorePromptList`；查「可使用推荐」必须显式传 `tabType: 1`）；
   - `effectType: 4`：高危投诉；`effectType: 8`：影响活动；
   - `effectType: 7`：**审核中队列**（对应看板右上角 `(XX个审核中)`，通过 `spu.auditInfo.bizAuditStatus === 6` / `odinAuditStatus === 2` 对账在途提审商品）。
 - 读取在少量已登录页面上下文内有界并发，不为每个商品累计一个永久标签页。
 - 任一门店、SPU、页面身份冲突时，provider、上传和平台 mutation 均为零。
 
-### 3.2 官方保存链与视图模型编译契约
+### 3.2 官方保存链与视图模型编译契约（V2 唯一主链 + V1 仅降级只读兼容）
 
-现网经典版 `package_detail` 的核心模块映射与完整保存编译链固定为：
+#### A. 新版 V2 `detail-v2/editNew` 官方标准主链（唯一推荐读写与提审路径）
 
-- `ie = req(42467)`：`vP`（读取详情）、`A_`（按 `categoryId` 拉取新类目属性与 CPV 模板）、`sI`（`preValidateSpu`）、`L0`（`uniSave/actCheck`）、`$W`（`uniSave`）
-- `Z = req(13085)`：`Z._f(e.normalAttributes, e.sellAttributes, e.normalAttributesValueMap, e.sellAttributesValueMap)` 编译出 `{ categoryAttrList, categoryAttrValueMap }`；`Z.eN({ unconditionalReturn: { unconditionalReturn: e.unconditionalReturn, selectedId: e.unconditionalReturnId } })` 编译出 `bindAttrMap`
-- `he = req(38140)`：`he.z(e.skuList, e.skuAttributesValueMap)` 编译出最终 `skuList`
-- `G = req(88468)`：`G.Hq(e.cpvGuidePicMap, e.cpvGuidePicConfigList)` 编译出 CPV 字典，再由 `JSON.stringify(Object.values(R || {}))` 生成 `cpvGuidePicList`
-- `walle = req(38186)`：`await walle.g0(e)` 前端实时 Walle 质检器（在调用 `ie.sI` 前毫秒级校验必填项与格式）
-- `tool = req(36515)`：`await tool.jt(base64DataUrl, fileName, String(poiId), false)` 原生美团 CDN 图片上传器
-- `http = req(69499)`：`await http.PL.get('/reuse/sc/product/shangou/r/attrValueSug', { params })` 带 H5guard 签名的品牌/属性检索器
+现网新版 `webpackChunkpackage_detail_v2` 的核心模块映射与完整五层质检保存链固定为：
 
-每次 mutation 固定为：
+- `getConfig = r(45082).zj`、`ni = r(61417)`（`ni.D` 加载 `uniDetail`）、`ei = r(92260)`（会话管理 `lS/Ed/Q5`）
+- `formStore = r(19181)`（Zustand 主表单状态 `formStore.E.getState()/setState`）
+- `valStore = r(62428)`（红字必填校验 `_w/C1/tR`）、`dr = r(60011)`（`await dr.Y$()` 全表单硬校验）
+- `sugMod = r(33046)`（`hn.getState().triggerAllSuggest({})` 主动拉取页内推荐、`gD.getState().categoryAttr / category`）、`sugApplyMod = r(49478)`（`Ik/gy` 原生推荐合并器）
+- `qStore = r(88696)`（`P.getState().triggerQualityScoreCheck(st, r(3066)._u)` 现场质检 `fieldQualityInfo[field].sellInfo / exploreInfo`）、`auditStore = r(35312)`（`auditStatus / auditRejectDetails`）
+- `uploader = r(97879)`（`await uploader.L({ file, files: [file], multiple: false })` 取 `res[0].originalLink`）、`sugApi = r(67224)`（`Q7` `GET attrValueSug` 品牌检索）
+- `snapMod = r(24632)`（`snapMod.X()` 组装 `saveBody` 与 `context`）、`preValMod = r(36792)`（`preValMod.t` 调 `uniPreValidate`）、`saveMod = r(20170)`（`saveMod.iA` 调 `uniSaveOrUpdate`）
+
+每次 V2 mutation 固定为：
 
 ```text
-ie.vP({ spuId, poiId }, { noDefaultWeightUnit: true })（获取 d.productInfo 记为 e）
-→ 若需迁移类目：调用 ie.A_({ categoryId, poiId }) 重建 e.normalAttributes / e.normalAttributesValueMap / e.cpvGuidePicConfigList
-→ 修改 e.normalAttributesValueMap / e.skuList / e.cpvGuidePicMap / e.name / e.pictureList
-→ walle.g0(e)（前端 Walle 实时质检，确保 validator 零报错）
-→ Z._f + Z.eN + he.z + G.Hq（编译并剔除 Et 视图中间态键，生成正式提交载荷 q）
-→ ie.sI({ poiId, product: q, context: N })（若仅报软性建议类目拦截，自动设置 N.ignoreSuggestCategory = true 重试）
-→ ie.L0({ poiId, product: q, context: N }) / uniSave/actCheck
-→ ie.$W({ poiId, product: q, context: { ...N, checkActivitySkuModify: true, needAudit: true }, extra: B }) / uniSave
-→ ie.vP（独立回读）
+history.replaceState → /reuse/sc/product/page/detail-v2/editNew?spuId=${sid}&wmPoiId=${poiId}&sellerCenter=%7B%22editSource%22%3A8%7D&hasPostMessage=true&routerTagId=20&sourceId=4
+→ valStore._w() + qStore.P.getState().resetQualityInfo() + sugMod.y0()
+→ await ni.D({ isProductPageEdit: true, getConfig, session })（加载最新 uniDetail，锁定写前价格/库存/上下架不变量）
+→ 【首步必跑】await sugMod.hn.getState().triggerAllSuggest({}) → 经 isSafeV2CategoryAttrSuggest + enforceSingleSelectOptionLimit 点掉全部安全「类目属性 → 使用全部推荐」
+→ 迁移全部 vt=10 历史 originValue + 补齐必填属性与 V2 picRequired: true 资质图 + 跨槽位图片 URL 去重 + 写入真实文字详情 productTextDesc（严禁写死字段 description）
+→ await dr.Y$() 确认 valStore.C1() === []（零红字必改错误）
+→ await qStore.P.getState().triggerQualityScoreCheck(afterSt, constMod._u) 确认全字段 sellInfo === [] 且 exploreInfo === []（零下架风险与提升建议）
+→ 核对价格/库存/上下架/SKU 数量 100% 恒等
+→ snap = snapMod.X() → await preValMod.t(...) === "pass" → await saveMod.iA({ poiId, body: snap.saveBody, context: snap.context })
+→ 重新调用 ni.D 独立回读验证持久化（严防 vt=1 单选多填被服务端静默丢弃）
 ```
 
-最终保存必须由当前页面官方模块编译完整载荷并当次签名。后端 curl、脱离页面的 Cookie 请求、
-手拼不完整 body、DOM 表单点击和列表行缓存都不是正式 writer。
+#### B. 历史旧版 `package_detail`（`&oldVersion=true` — 已废弃作为体检提审主写链，仅保留作只读/特殊兼容参考）
+
+旧版模块映射（仅在需要兼容老脚本读取 `ie.vP` 历史 `auditRejectInfo` 时只读参考，**严禁用于美团商品体检最终提交**）：
+- `ie = req(42467)`（`vP/A_/sI/L0/$W`）、`Z = req(13085)`（`_f/eN`）、`he = req(38140)`（`z`）、`G = req(88468)`（`Hq`）、`walle = req(38186)`（`g0`）、`tool = req(36515)`（`jt`）、`http = req(69499)`（`PL.get`）。
+
+最终保存必须由当前页面官方 V2 模块编译完整载荷并当次签名。后端 curl、脱离页面的 Cookie 请求、
+手拼不完整 body、DOM 表单点击、旧版 `&oldVersion=true` 绕过 V2 必填校验和列表行缓存都不是正式 writer。
 
 ### 3.3 增量保护与幂等
 
@@ -515,9 +528,10 @@ readback、validator、checkpoint schema、统一运营行映射、完成门扩�
          - `const R = req(88468).Hq(e.cpvGuidePicMap, e.cpvGuidePicConfigList);`
       4. 剥离视图中间态字段 `Et = ['normalAttributes','normalAttributesValueMap','sellAttributes','sellAttributesValueMap','unconditionalReturnId','unconditionalReturn','skuList','skuAttributesValueMap','cpvGuidePicMap','cpvGuidePicConfigList']`，合入 `{ categoryAttrList: C.categoryAttrList, categoryAttrValueMap: C.categoryAttrValueMap, bindAttrMap: w, skuList: L, cpvGuidePicList: JSON.stringify(Object.values(R || {})), sellAttributes: e.sellAttributes }` 生成正式载荷 `q`，再传入 `ie.sI`、`ie.L0` 与 `ie.$W`。
 
-  * **规则 39（审核执行页 `&oldVersion=true` 路由锁定与随机 Chunk ID 规范 — Audit Route & Webpack Chunk Safety）**：
-    - **路由重定向防坑**：现网打开 `/reuse/sc/product/page/detail/audit?spuId=XXX&wmPoiId=YYY` 若不带 `&oldVersion=true`，会被美团前端自动重定向至新版 `/reuse/sc/product/views/product/detail-v2/editNew`，导致 `window.webpackChunkpackage_detail` 不存在。**必须强制追加 `&oldVersion=true`**；
-    - **Webpack Chunk ID 防碰撞**：每次调用 `window.webpackChunkpackage_detail.push([[Math.floor(Math.random() * 1e9)], {}, r => { req = r; }])` 必须使用随机大整数，严禁在同一标签页重复 push 相同固定数字（如 `999999`），否则 Webpack 5 会静默忽略回调使 `req` 为 `undefined`。
+  * **规则 39（新版 V2 `detail-v2/editNew` 主路由锁定、后台静默轮换与随机 Chunk ID 规范 — v1.10.0 纠偏升级）**：
+    - **🔴 彻底废弃旧版 `&oldVersion=true` 主提审路由**：美团商品体检主编辑和提审必须直接走新版 V2 路由 `/reuse/sc/product/page/detail-v2/editNew?spuId=${sid}&wmPoiId=${poiId}&sellerCenter=%7B%22editSource%22%3A8%7D&hasPostMessage=true&routerTagId=20&sourceId=4`（挂载 `window.webpackChunkpackage_detail_v2`，可用 `buildV2EditUrl` 构造），**严禁为了找旧模块去加 `&oldVersion=true` 绕过 V2**——旧版会漏掉 V2 `originValue` 必改错、V2 隐藏必填资质图、页内推荐与下架风险导致大面积卡审；
+    - **后台静默标签页防抢焦点与防休眠轮换**：一律用 `Target.createTarget({ url, background: true })` 在后台静默创建工作标签页，单页每处理 `6~8` 个商品（或单品超时 `25~35s`）即回收关闭并开新后台页，彻底杜绝 Chrome 后台节流冻结；`finally {}` 中严格只关闭脚本创建的 `targetId`；
+    - **Webpack Chunk ID 防碰撞**：每次调用 `window.webpackChunkpackage_detail_v2.push([[Math.floor(Math.random() * 1e9)], {}, r => { req = r; }])` 必须使用随机大整数，严禁在同一标签页重复 push 相同固定数字（如 `999999`），否则 Webpack 5 会静默忽略回调使 `req` 为 `undefined`。
 
   * **规则 40（无法售卖 `effectType=5` 与影响流量 `effectType=2` 双队列治理、非必填点名属性靶向修复与“其他”选项纠偏）**：
     - **非必填（`required: false`）驳回项盲区**：在“影响流量（`effectType=2`）”队列中，大量商品因 `类目属性“商品类别/功效/防晒指数/外皮材质/包装规格”填写错误或未填写` 被驳回，但其中许多属性在类目模板中的 `required` 为 `false`。**严禁只填 `vm.required === true` 的属性**！必须从 `optimizedInfoList[].optimizedFieldList[].comment` 及 `d.auditRejectInfo.rejectReason` 中提取所有被点名的属性名称，强制纳入必改集合；
@@ -541,11 +555,10 @@ readback、validator、checkpoint schema、统一运营行映射、完成门扩�
       4. **【品牌推导与标题对齐】**：标题首词若为已备案品牌直接绑定；无备案则品牌设为“通用”(valueId:2436552)并同步修改标题前缀；“智能/多功能/万能”等易触发「过度描述」驳回词降级为“家用/实用/便携”；
       5. **【资质图三件套首轮必齐（防二轮连带暴露）】**：小家电与数码充电线材在仅修改品牌/标题后，二轮 Walle 极易连带报出 `缺少包装标签图`；因此首轮 One-Pass 必须一次性检查并挂齐 Type 4（3C 证书）、**Type 3（包装标签图：清晰包含厂名/生产企业、厂址/对应地址及规格型号参数）**、Type 13（尺寸图：含长宽高指示线与厘米数值）。
 
-  * **规则 42（第 0 步：优先批量点击「影响流量 → 推荐修改」官方使用推荐送分题 — Step 0 Batch Use-Recommendation）**：
-    - **开工第一步必抢送分题**：在进入常规详情编辑保存流程之前，**必须第一时间先扫描「影响流量（`effectType: 2`）→ 平台推荐修改（`tabType: 1`）」队列**，把后台明确给出官方推荐修改方案的商品直接批量一键采纳，秒级清空并直接变为「优质商品」（`autoFixType === 2` 一次即变优质，`autoFixType === 1` 先清空可自动优化项、大幅减少后续人工/脚本编辑量）：
-      1. **查询必须显式带 `tabType: 1`**：调 `req(69282).fetchProductStatistics({ effectType: 2 })` 可直接拿到 `tabCountList: [{ tabType: 1, count }, { tabType: 2, count }]`；分页拉取推荐队列必须传 **`req(69282).fetchList({ effectType: 2, tabType: 1, needAudit: true, pageNum, pageSize: 20, searchWord: '' })`**（不传 `tabType: 1` 时所有行 `autoFixType` 恒返 `0`，会完全漏掉推荐修改清单！）；
-      2. **执行必须走现网正式批量推荐接口 `req(88988).submitAutoFix`**：在 `#hashframe`（`webpackChunkmrn_product_pc`）中调用 **`req(88988).submitAutoFix({ spuIds: chunk, activityId: 0 })`**（实际请求 `POST /reuse/sc/product/retail/walle/w/autoFix`，附带 `M-Context: 商品管家` 且自动将 `spuIds` 逗号拼接），每批 15 个，现网实测 43/43 全部 0 报错秒过；**严禁误调已废弃的 `req(69282).submitAutoFix`（`/sg/product/pc/walle/w/autoFix` 会返回 HTML 失败页并抛 `SERVER_BIZ_ERROR`）**；
-      3. **三道安全门禁**：标准脚本见 `scripts/platforms/meituan/unavailable_one_pass/batch_use_recommendation.mjs`——执行前必须过滤：① 仅限开工首帧冻结集合内商品（遵守规则 46）；② 跳过当前已在 `effectType=7`（审核中）的商品；③ 检查 `walleProblemItemDetail.recommendItems`，凡推荐写入肯定赠品/礼袋/礼盒承诺的（违反规则 35）一律跳过。
+  * **规则 42（【强制前置铁律】每次启动前 + 每一次定时复查启动前，必须先清空双层「使用全部推荐」— Every-Pass Step 0 & In-Page Use-All-Recommendations）**：
+    - **🔴 严禁只在开工第一轮点一次推荐就跳过后续定时轮次！** 平台审核引擎会在修复过程中动态为目标批次内商品产出新的官方推荐（如新暴露的类目纠偏、二级品牌、售卖规格正装/中小样等）；因此**每一次任务启动前、以及每一次 30 分钟定时复查启动前，第 0 步都必须先扫一遍目标批次最新是否有可采纳推荐，有的话一律先全部点掉，再决定哪些需要人工/脚本精修**：
+      1. **第 1 层（外层列表「影响流量 → 可使用推荐 `tabType: 1`」）**：调 `req(69282).fetchProductStatistics({ effectType: 2 })` 与 `req(69282).fetchList({ effectType: 2, tabType: 1, needAudit: true, pageNum, pageSize: 20, searchWord: '' })`（不传 `tabType: 1` 时所有行 `autoFixType` 恒返 `0`！），通过 `filterSafeAutoFixCandidates` 严格过滤：① 仅限开工首帧冻结集合内商品（遵守规则 46，严禁误点圈外新增商品）；② 跳过当前已在 `effectType=7`（审核中）的商品；③ 剔除肯定赠品/礼盒承诺及整果迁果切陷阱；随后走现网正式批量接口 **`req(88988).submitAutoFix({ spuIds: chunk, activityId: 0 })`**（每批 15 个，**严禁误调已废弃的 `req(69282).submitAutoFix`**），秒级直达优质商品；
+      2. **第 2 层（新版 V2 编辑页内「类目属性 → 使用全部推荐」）**：凡进入新版 V2 `detail-v2/editNew` 编辑任何商品（无论是首轮还是后续定时复查重修），开场必先调 **`await r(33046).hn.getState().triggerAllSuggest({})`**，逐项经 `isSafeV2CategoryAttrSuggest`（拦截跨品牌/促销词幻觉、3C 非必填信用代码与肯定赠品）+ `enforceSingleSelectOptionLimit`（`vt=1` 单选严限 1 项）+ `stripResidualOtherFromMultiMaterialOptions`（多选材质去残余「其他」）合并采纳，把全部能点掉的推荐在第一轮就一次点干净！
 
   * **规则 43（全品类本地零成本资质图引擎优先 + 仅极少数二审退回项兜底付费生图 — Zero-Cost Local Qualification Image Engine & Tiered Fallback）**：
     - 除 `scripts/local_size_chart_engine.py`（`imgType=14` 尺码表，现网终审实测通过率 **99.6%**）外，本 Skill 现已内置全品类零成本本地参数化渲染引擎 **`scripts/local_qua_image_engine.py`**（0 外部 API 费用，千张图十秒级生成，配 SHA-256 去重上传缓存）：
@@ -715,7 +728,13 @@ readback、validator、checkpoint schema、统一运营行映射、完成门扩�
       2. **品类专属规格必含单位校验（如洗脸巾必含「抽数」）**：在洗脸巾（`200004860`）等类目，即使已填重量（如 `家庭装(500g/包)`），若未标明抽数仍会被秒驳回为 `无法售卖`（`规格名称未填写（缺少抽数）`）；必须按该单品真实抽数写为带抽数的规范规格（如 `家庭装500g(140抽/包)`），提交后即可秒过审并升为优质商品；
       3. 对实物外包装与主图确属小众未收录商标（`attrValueSug` 返回空、已如实选填 `其他品牌`）但平台误判要求强改竞品大牌、且 `auditAppealBtnInfoVo.auditAppealBtnStatus === 1` 的商品，**严禁迎合误判乱改他牌**，应直接调用商品管家官方申诉链（`r(69282).auditAppealInfo` ➔ 实例化 `r(26201).default(selectCodes, realBoxPics, detailText).dealWithSelectDataWhenSubmit(info)` ➔ `r(69282).submitAppeal`）上传外包装实拍图完成合规申诉。
 
-### 12.1 高吞吐并发架构与纯内存执行规范（V2 `detail-v2/editNew` 标准主链 + V1 兼容）
+  * **规则 74（V2 真实文字详情字段 `productTextDesc` 防写死字段 `description` + 医疗规格型号洁净规范 + UI 切类目 `category.id` 校验 + 后台标签页定期轮换 — v1.10.0）**：
+    - **🔴 V2 文字详情唯一真实字段为 `productTextDesc` — 严禁错写死字段 `patch.description`（`assertV2PatchFieldsValid`）**：在 V2 `formStore.E` 中，商品文字详情字段名为 **`productTextDesc`**，而非旧版 `description`。实盘踩坑验证：若误向 V2 写入 `patch.description`，`uniSaveOrUpdate` 会静默忽略该键导致 `productTextDesc` 仍为空，使 `商品图片质量差(空)` 等旧标签卡滞超 20 小时不消退；改为写入简洁无营销词的真实 `patch.productTextDesc` 并携带 `sourceId=4`（`entrance: "商品管家"`）后，**14/14（100%）** 泳衣/胸贴/丝袜/头盔图片空标当场清零，同批医疗计生商品也全数顺利通过平台人工复核！
+    - **医疗器械/计生 `规格（型号）` 禁止拼接畸形重复单位（`normalizeMedicalSpecModelValue`）**：刷新属性域时严禁简单追加 `"装"`/`"/袋"`/`"/盒"` 拼出 `1片×1袋/袋`、`10片/盒（...）/盒`、`1件装`、`单人份装/盒` 等脏串；必须经 `normalizeMedicalSpecModelValue` 规范化为与外包装一致的洁净写法（如 `1片/袋`、`10只（1盒装）`、`1人份/盒`），杜绝人工复核误伤；
+    - **V2 页面点击官方建议类目后必须校验 `st.category.id`（而非旧字段 `st.categoryId`）**：在 V2 编辑器内点击类目推荐胶囊完成切换后，Zustand 实时更新的是 `st.category.id` 并重新加载新类目必填属性（如切换至散装糖果类目后动态新增 `售卖方式/口味/商品类别` 必填），而顶层旧快照字段 `st.categoryId` 不会同步变动；脚本等待类目切换完成必须断言 `Number(formStore.E.getState().category?.id) === targetCatId`，随后立即重跑 `triggerAllSuggest` 补齐新类目全部必填项；
+    - **单选属性 `vt=1` 代码级硬截断（`enforceSingleSelectOptionLimit`）+ 列表分页防早停（`shouldContinueQualityListPagination`）+ 后台静默标签页每 6～8 品轮换**：配合规则 73 的单选限 1 项硬守卫、第 3.1 节的 `effectType=7` 防提前截断分页公式，以及后台标签页每 6～8 个商品回收重建机制（外加长批任务防系统休眠 `caffeinate -i`），确保大批量首轮即可一步到位、不再久卡。
+
+### 12.1 高吞吐并发架构与纯内存执行规范（V2 `detail-v2/editNew` 唯一权威主链）
 
 在面对数百乃至上千个无法售卖（`effectType=5`）与影响流量（`effectType=2`）商品治理场景下，**绝对禁止每个商品重新打开/跳转标签页（`tab.goto`）或使用前端页面点击**：
 

@@ -971,3 +971,104 @@ export function stripResidualOtherFromMultiMaterialOptions(options = []) {
   if (concreteSelected.length < 2) return list;
   return list.map(o => /^(?:其他|其它)$/.test(String(o?.name || o?.value || '').trim()) ? { ...o, selected: false } : o);
 }
+
+/**
+ * v1.10.0 (Rule 74): Blocks dead V1 field `description` in V2 `detail-v2/editNew` patches
+ * (V2 `formStore.E` silently ignores `description` — the real text-detail field is `productTextDesc`).
+ */
+export function assertV2PatchFieldsValid(patch = {}) {
+  if (!patch || typeof patch !== 'object') return { ok: true, errors: [] };
+  const errors = [];
+  if (Object.prototype.hasOwnProperty.call(patch, 'description') && !Object.prototype.hasOwnProperty.call(patch, 'productTextDesc')) {
+    errors.push('dead_v1_field_description_use_productTextDesc');
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+/**
+ * v1.10.0 (Rule 73/74): Strictly caps single-select (`valueType === 1`) attributes to at most 1
+ * `selected: true` option, preventing Meituan's server from silently discarding the entire field on save.
+ */
+export function enforceSingleSelectOptionLimit(attrMeta = {}, options = []) {
+  const list = Array.isArray(options) ? options : [];
+  if (Number(attrMeta?.valueType) !== 1) return list;
+  let kept = false;
+  return list.reduce((acc, opt) => {
+    if (!opt || !opt.selected) return acc;
+    if (!kept) {
+      kept = true;
+      acc.push({ ...opt, selected: true });
+    }
+    return acc;
+  }, []);
+}
+
+/**
+ * v1.10.0 (Section 3.1 / Rule 74): Correct pagination stop predicate for `fetchList` (especially `effectType=7`).
+ * Server-side post-filtering can return fewer rows than `pageSize` (e.g. 97 < 100) while `totalCount` is 184;
+ * NEVER stop early on `pageRowsLen < pageSize` while `pageNum * pageSize < totalCount`.
+ */
+export function shouldContinueQualityListPagination(pageRowsLen, pageNum, pageSize, totalCount) {
+  const rows = Number(pageRowsLen || 0);
+  const page = Number(pageNum || 1);
+  const size = Number(pageSize || 20);
+  const total = Number(totalCount || 0);
+  if (rows <= 0) return false;
+  if (total > 0) return page * size < total;
+  return rows >= size;
+}
+
+/**
+ * v1.10.0 (Rule 74): Cleans awkward or doubled-unit medical/contraceptive `规格（型号）` values
+ * (e.g. `1片×1袋/袋` -> `1片/袋`, `10片×1盒/盒` -> `10片/盒`, `10只/盒` -> `10只（1盒装）`, `单人份装/盒` -> `1人份/盒`).
+ */
+export function normalizeMedicalSpecModelValue(rawVal = '', title = '') {
+  const s = String(rawVal || '').trim();
+  const t = String(title || '').trim();
+  if (!s || /^1件装?$/.test(s)) {
+    const tm = t.match(/(\d+\s*(?:人份|片|只|支|条|卷|个|ml|mL)\s*(?:\/\s*(?:盒|袋|瓶|包))?)/i);
+    return tm ? tm[1].replace(/\s+/g, '') : '标准装';
+  }
+  if (/×1袋\/袋$/.test(s)) return s.replace(/×1袋\/袋$/, '/袋');
+  if (/×1盒\/盒$/.test(s)) return s.replace(/×1盒\/盒$/, '/盒');
+  if (/单人份装\/盒$/.test(s)) return '1人份/盒';
+  if (/(\d+(?:只|片|支|条|卷))装\/(盒|袋)$/.test(s)) {
+    return s.replace(/(\d+(?:只|片|支|条|卷))装\/(盒|袋)$/, '$1（1$2装）');
+  }
+  if (/^(\d+)(只|片|支|条|份)\/(盒|袋)$/.test(s)) {
+    return s.replace(/^(\d+)(只|片|支|条|份)\/(盒|袋)$/, '$1$2（1$3装）');
+  }
+  const dupUnit = s.match(/^(.+\/(?:盒|袋))（[^）]+）\/(盒|袋)$/);
+  if (dupUnit) return dupUnit[1];
+  return s;
+}
+
+/**
+ * v1.10.0 (Rule 42): Mandatory Step-0 pre-flight recommendation filter run BEFORE every initial launch
+ * AND BEFORE every scheduled 30-minute re-check.
+ * Keeps ONLY rows inside `frozenIds` (when provided), skips rows already in review (`inReviewIds`),
+ * and blocks unsafe affirmative gift promises or whole-fruit -> cut-fruit category traps.
+ */
+export function filterSafeAutoFixCandidates(rows = [], opts = {}) {
+  const frozenSet = opts.frozenIds ? new Set([...opts.frozenIds].map(String)) : null;
+  const inReviewSet = opts.inReviewIds ? new Set([...opts.inReviewIds].map(String)) : new Set();
+  const out = [];
+  for (const row of (Array.isArray(rows) ? rows : [])) {
+    const sid = String(row?.id ?? row?.spuId ?? '').trim();
+    if (!sid) continue;
+    if (frozenSet && !frozenSet.has(sid)) continue;
+    if (inReviewSet.has(sid)) continue;
+    if (Number(row?.auditInfo?.bizAuditStatus) === 6) continue;
+    const recs = row?.walleProblemItemDetail?.recommendItems || [];
+    const hasUnsafeGift = recs.some((r) => {
+      const nm = String(r?.name || '');
+      const val = String(r?.value || '');
+      return isStrictGiftAttr(nm) && /赠|礼盒|礼袋|是|有/.test(val) && !/无|不|普通|环保|否/.test(val);
+    });
+    if (hasUnsafeGift) continue;
+    const hasFruitCutTrap = recs.some((r) => /果切|切块/.test(String(r?.value || '')) && !/果切|切块/.test(String(row?.name || '')));
+    if (hasFruitCutTrap) continue;
+    out.push(row);
+  }
+  return out;
+}

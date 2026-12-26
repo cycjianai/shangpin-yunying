@@ -80,27 +80,52 @@ export async function readLiveStoreOverview(cdpUrl = 'http://127.0.0.1:9222') {
       let r;
       w.webpackChunkmrn_product_pc.push([[Math.floor(Math.random() * 1e9)], {}, x => { r = x; }]);
       const api = r(69282);
-      let wmPoiId = new URL(w.location.href).searchParams.get('wmPoiId')
-        || (String(window.location.href).match(/wmPoiId=(\d+)/) || [])[1]
-        || '';
-      if (!wmPoiId) {
-        try { wmPoiId = String(r(47140)?.getPoiId?.() || ''); } catch {}
-      }
+      const pickPoiId = () => {
+        const candidates = [
+          new URL(w.location.href).searchParams.get('wmPoiId'),
+          (String(w.location.href).match(/wmPoiId=(\d+)/) || [])[1],
+          (String(window.location.href).match(/wmPoiId=(\d+)/) || [])[1],
+          (String(w.document?.cookie || '').match(/(?:^|;\s*)wmPoiId=(\d+)/) || [])[1],
+          (String(document.cookie || '').match(/(?:^|;\s*)wmPoiId=(\d+)/) || [])[1],
+          w.sessionStorage?.getItem('lastWmPoiId'),
+          sessionStorage.getItem('lastWmPoiId'),
+        ];
+        for (const c of candidates) {
+          const s = String(c || '').trim();
+          if (/^\d{5,20}$/.test(s)) return s;
+        }
+        try {
+          const p = String(r(47140)?.getPoiId?.() || '').trim();
+          if (/^\d{5,20}$/.test(p)) return p;
+        } catch {}
+        return '';
+      };
+      const wmPoiId = pickPoiId();
+      if (!wmPoiId) throw new Error('wmPoiId_not_found_in_url_cookie_or_session');
       const fetchAll = async (effectType, tabType = 0, pageSize = 100) => {
         const all = [];
         for (let pageNum = 1; pageNum <= 40; pageNum++) {
-          const res = await api.fetchList({ ...(wmPoiId ? { wmPoiId } : {}), effectType, tabType, needAudit: true, pageNum, pageSize, searchWord: '' });
+          const res = await api.fetchList({ wmPoiId, effectType, tabType, needAudit: true, pageNum, pageSize, searchWord: '' });
           const spus = res?.spus || [];
           all.push(...spus);
           if (!shouldCont(spus.length, pageNum, pageSize, res?.totalCount || 0)) break;
         }
         return all;
       };
-      const home = await api.fetchHomePage(wmPoiId ? { wmPoiId } : {});
-      const [et1, et5, et6, et2, et2Rec, et7] = await Promise.all([
-        fetchAll(1), fetchAll(5), fetchAll(6), fetchAll(2, 0), fetchAll(2, 1, 50), fetchAll(7),
-      ]);
-      return { wmPoiId, home, et1, et5, et6, et2, et2Rec, et7 };
+      try {
+        const home = await api.fetchHomePage({ wmPoiId });
+        const [et1, et5, et6, et2, et2Rec, et7] = await Promise.all([
+          fetchAll(1), fetchAll(5), fetchAll(6), fetchAll(2, 0), fetchAll(2, 1, 50), fetchAll(7),
+        ]);
+        return { wmPoiId, home, et1, et5, et6, et2, et2Rec, et7 };
+      } catch (err) {
+        const code = Number(err?.code || 0);
+        const message = String(err?.message || err || '');
+        if (code === 1001 || /重新登录|未登录/.test(message)) {
+          return { sessionExpired: true, code: code || 1001, message: message || '连接出现异常，请重新登录', wmPoiId, et1: [], et5: [], et6: [], et2: [], et2Rec: [], et7: [] };
+        }
+        throw new Error(`readLiveStoreOverview_failed:${code}:${message}`);
+      }
     }, { paginationSource: shouldContinueQualityListPagination.toString() });
   } finally {
     cm.close();
@@ -191,6 +216,16 @@ async function runCli() {
   const limit = Number(flag('--limit', '0'));
 
   const ov = await readLiveStoreOverview(cdpUrl);
+  if (ov.sessionExpired) {
+    console.log(JSON.stringify({
+      ok: false,
+      sessionExpired: true,
+      errorCode: 'MEITUAN_SESSION_EXPIRED',
+      wmPoiId: ov.wmPoiId,
+      message: ov.message,
+    }, null, 2));
+    process.exit(2);
+  }
   let frozenSet = null;
   if (cohortFile) {
     const raw = JSON.parse(await fs.readFile(path.resolve(cohortFile), 'utf8'));

@@ -95,6 +95,7 @@ QNH 的 `channelId=100` 当成美团直连适配器。纯类目属性直连回�
 ### 3.1 身份与读取
 
 - 当前页面必须是美团商家域，冻结 `wmPoiId + spuId + tab_id + document_epoch + fence`。
+- **`wmPoiId` 自动识别兜底链（防 `manager/home` 内嵌框无 URL 参数报 `code: 1001`）**：在 `#/reuse/sc/product/views/product/manager/home` 路由下，承载 `webpackChunkmrn_product_pc` 的内嵌 `iframe` 地址常为纯根路径 `https://shangoue.meituan.com/`（不带 `?wmPoiId=`），且 `r(47140)` 仅存在于 `package_detail_v2`；若未显式传入 `wmPoiId` 直接调 `fetchHomePage({})` 会报 `code: 1001 "连接出现异常，请重新登录"`。因此所有读取脚本固定按 `URL query/hash (wmPoiId) ➔ document.cookie (wmPoiId) ➔ sessionStorage.getItem('lastWmPoiId')` 顺序提取当前激活门店 ID 并显式传入 `fetchHomePage({ wmPoiId })` 与 `fetchList({ wmPoiId, ... })`。
 - 列表接口在顶层页面商品管家 `iframe`（`webpackChunkmrn_product_pc`）中调用 `req(69282).fetchList({ effectType, pageNum, pageSize, wmPoiId, tabType })`。**注意响应数组字段名为 `res.spus`（元素主键为 `id`、`name`），而非商品列表页的 `productList`**。
 - **🔴 分页终止硬防呆（`shouldContinueQualityListPagination`）**：美团服务端（尤其是 `effectType: 7` 审核中队列）在返回分页结果时会做后端二次过滤，导致**单页 `spus.length < pageSize`（例如 `pageSize=100` 时第 1 页返回 `97` 条）但实际 `totalCount=184`、第 2 页仍有 `84` 条**！严禁写 `if (spus.length < pageSize) break;` 提前截断，必须以 `spus.length === 0 || pageNum * pageSize >= totalCount` 判停。
 - **审核态与申诉态嵌套字段精确路径**：审核状态位于 `row.auditInfo`（`bizAuditStatus`、`odinAuditStatus`、`composeAuditSubmitTime`、`composeAuditFinishTime`），申诉状态区分 `row.auditAppealBtnInfoVo.auditAppealStatus`（`1` = 申诉审核中）与 `auditAppealBtnStatus`（`1` = 可申诉，`2` = 灰显“每条审核结果仅可申诉1次”）。

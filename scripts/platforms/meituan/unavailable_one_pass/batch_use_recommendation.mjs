@@ -166,14 +166,39 @@ async function runCli() {
     let r;
     w.webpackChunkmrn_product_pc.push([[Math.floor(Math.random() * 1e9)], {}, x => { r = x; }]);
     const api = r(69282);
-    let wmPoiId = new URL(w.location.href).searchParams.get('wmPoiId')
-      || (String(window.location.href).match(/wmPoiId=(\d+)/) || [])[1]
-      || '';
-    if (!wmPoiId) {
-      try { wmPoiId = String(r(47140)?.getPoiId?.() || ''); } catch {}
+    const pickPoiId = () => {
+      const candidates = [
+        new URL(w.location.href).searchParams.get('wmPoiId'),
+        (String(w.location.href).match(/wmPoiId=(\d+)/) || [])[1],
+        (String(window.location.href).match(/wmPoiId=(\d+)/) || [])[1],
+        (String(w.document?.cookie || '').match(/(?:^|;\s*)wmPoiId=(\d+)/) || [])[1],
+        (String(document.cookie || '').match(/(?:^|;\s*)wmPoiId=(\d+)/) || [])[1],
+        w.sessionStorage?.getItem('lastWmPoiId'),
+        sessionStorage.getItem('lastWmPoiId'),
+      ];
+      for (const c of candidates) {
+        const s = String(c || '').trim();
+        if (/^\d{5,20}$/.test(s)) return s;
+      }
+      try {
+        const p = String(r(47140)?.getPoiId?.() || '').trim();
+        if (/^\d{5,20}$/.test(p)) return p;
+      } catch {}
+      return '';
+    };
+    let wmPoiId = pickPoiId();
+    if (!wmPoiId) throw new Error('wmPoiId_not_found_in_url_cookie_or_session');
+    let homeBefore;
+    try {
+      homeBefore = await api.fetchHomePage({ wmPoiId });
+    } catch (err) {
+      const code = Number(err?.code || 0);
+      const message = String(err?.message || err || '');
+      if (code === 1001 || /重新登录|未登录/.test(message)) {
+        return { sessionExpired: true, code: code || 1001, message: message || '连接出现异常，请重新登录', wmPoiId, recAll: [], et7Ids: [] };
+      }
+      throw new Error(`fetchHomePage_failed:${code}:${message}`);
     }
-    const homeBefore = await api.fetchHomePage(wmPoiId ? { wmPoiId } : {});
-    if (!wmPoiId && homeBefore?.wmPoiId) wmPoiId = String(homeBefore.wmPoiId);
     const recAll = [];
     for (let pageNum = 1; pageNum <= 50; pageNum++) {
       const res = await api.fetchList({ ...(wmPoiId ? { wmPoiId } : {}), effectType: 2, tabType: 1, needAudit: true, pageNum, pageSize: 50, searchWord: '' });
@@ -195,6 +220,18 @@ async function runCli() {
     }
     return { wmPoiId, homeBefore, recAll, et7Ids };
   }, null);
+
+  if (discovery.sessionExpired) {
+    cm.close();
+    console.log(JSON.stringify({
+      ok: false,
+      sessionExpired: true,
+      errorCode: 'MEITUAN_SESSION_EXPIRED',
+      wmPoiId: discovery.wmPoiId,
+      message: discovery.message,
+    }, null, 2));
+    process.exit(2);
+  }
 
   const filtered = filterSafeRecommendationSpus(discovery.recAll, {
     frozenCohortIds,

@@ -88,8 +88,18 @@ def infer_platform(request_text: str, page_url: str) -> tuple[str | None, list[s
         candidates.add("eleme")
     if contains(text, r"淘宝闪购", r"nr\.ele\.me", r"taobao[_ -]?flash"):
         candidates.add("taobao_flash")
-    if contains(text, r"mini橙", r"minicheng", r"澜橙", r"guodongcheng\.cn", r"mini\.guodongcheng"):
+    if contains(text, r"mini橙", r"迷你橙", r"minicheng", r"澜橙", r"guodongcheng\.cn", r"mini\.guodongcheng"):
         candidates.add("minicheng")
+
+    # Fallback: Meituan Flash-Buy exclusive "商品管家" health-card vocabulary when no other platform is named.
+    if not candidates and contains(
+        text,
+        r"无法售卖.*影响流量|影响流量.*无法售卖",
+        r"商品管家",
+        r"高危投诉",
+        r"可使用推荐",
+    ):
+        candidates.add("meituan")
 
     # QNH/Aoxiang/MiniCheng requests often name the downstream Meituan/Eleme channels.
     # An explicit management-platform signal owns the session and adapter.

@@ -50,6 +50,8 @@ def main() -> int:
         ("美团门店商品批量标题焕新与主图焕新并跨批去重", "meituan", "product_editing", "runtime_guided"),
         ("翱象纯上传接口把主图转存为平台图床链接", "aoxiang", "product_editing", "implemented"),
         ("把9222浏览器里美团商品信息优化的100多条报错修复完，先点可使用推荐", "meituan", "unavailable_one_pass", "implemented"),
+        ("把9222远程浏览器里这39个无法售卖和631个影响流量全部正确处理完确保审核通过", "meituan", "unavailable_one_pass", "implemented"),
+        ("迷你橙后台渠道类目属性全量补齐", "minicheng", "channel_attributes_only", "implemented"),
         ("美团高危投诉和影响活动报错商品全部处理完并确保审核通过", "meituan", "unavailable_one_pass", "implemented"),
         ("翱象后台铺品异常报错商品全部处理完", "aoxiang", "unavailable_one_pass", "implemented"),
         ("牵牛花门店报错商品不可售一次过修复", "qnh", "unavailable_one_pass", "implemented"),

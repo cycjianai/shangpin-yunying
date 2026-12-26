@@ -49,6 +49,10 @@ def main() -> int:
         ("美团门店5000个商品只做类目属性填充", "meituan", "channel_attributes_only", "runtime_guided"),
         ("美团门店商品批量标题焕新与主图焕新并跨批去重", "meituan", "product_editing", "runtime_guided"),
         ("翱象纯上传接口把主图转存为平台图床链接", "aoxiang", "product_editing", "implemented"),
+        ("把9222浏览器里美团商品信息优化的100多条报错修复完，先点可使用推荐", "meituan", "unavailable_one_pass", "implemented"),
+        ("美团高危投诉和影响活动报错商品全部处理完并确保审核通过", "meituan", "unavailable_one_pass", "implemented"),
+        ("翱象后台铺品异常报错商品全部处理完", "aoxiang", "unavailable_one_pass", "implemented"),
+        ("牵牛花门店报错商品不可售一次过修复", "qnh", "unavailable_one_pass", "implemented"),
     ]
     for request, platform, task, status in cases:
         payload = run("--request-text", request, "--intent", "execution")

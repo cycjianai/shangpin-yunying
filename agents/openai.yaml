@@ -1,4 +1,4 @@
 interface:
-  display_name: "多平台商品运营自动化"
-  short_description: "按平台与任务渐进加载，统一写回、回读和七表交付"
-  default_prompt: "使用 $multiplatform-product-operations，先冻结当前平台和单一任务，只加载路由器返回的参考文件，再按统一业务成功合同和七表 Schema 执行与验收。"
+  display_name: "多平台商品运营与体检报错自动化 (shangpin-yunying)"
+  short_description: "美团/牵牛花/翱象/淘宝闪购/mini橙/饿了么商品体检、无法售卖、影响流量、渠道属性与资质图一次过审"
+  default_prompt: "使用 $multiplatform-product-operations，先运行路由器锁定当前平台与任务能力，每次启动与定时复查前优先点掉全部安全推荐，直走最新官方编辑链完成零报错修复、独立回读与验收交付。"

@@ -138,7 +138,34 @@ def infer_task(request_text: str) -> tuple[str | None, list[str]]:
         candidates.add("product_editing")
     if contains(text, r"资质图", r"专项图", r"配料营养图", r"背签图", r"3c证书", r"吊牌", r"洗唛", r"尺码表", r"缺少尺码表", r"尺码图"):
         candidates.add("qualification_images_only")
-    if contains(text, r"不可售", r"无法售卖", r"审核未通过", r"影响流量", r"清退", r"不符合渠道规则", r"铺品异常", r"has_error", r"下架风险", r"强制下架", r"商品体检", r"体检优化", r"信息违规", r"图片不足", r"图文详情缺失"):
+    if contains(
+        text,
+        r"不可售",
+        r"无法售卖",
+        r"审核未通过",
+        r"审核驳回",
+        r"影响流量",
+        r"高危投诉",
+        r"影响活动",
+        r"商品信息优化",
+        r"申诉误判",
+        r"可使用推荐",
+        r"需手动修改",
+        r"必填项为空",
+        r"报错(?:商品|修复|处理|优化|清理)?",
+        r"条报错",
+        r"清退",
+        r"不符合渠道规则",
+        r"铺品异常",
+        r"has_error",
+        r"下架风险",
+        r"强制下架",
+        r"商品体检",
+        r"体检优化",
+        r"信息违规",
+        r"图片不足",
+        r"图文详情缺失",
+    ):
         candidates.add("unavailable_one_pass")
     if contains(text, r"插件") and contains(text, r"属性", r"填充"):
         candidates.add("plugin_attribute_fill")

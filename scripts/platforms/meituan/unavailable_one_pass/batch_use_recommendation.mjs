@@ -145,39 +145,51 @@ async function runCli() {
   }
 
   const tabs = await (await fetch(`${cdpUrl}/json/list`)).json();
-  const mtTab = tabs.find(t => t.type === 'page' && t.url.includes('manager/home'));
-  if (!mtTab) throw new Error('Meituan manager/home tab not found on ' + cdpUrl);
+  const mtTab = tabs.find(t => t.type === 'page' && ((t.url || '').includes('manager/home') || (t.url || '').includes('optimizeList')));
+  if (!mtTab) throw new Error('Meituan manager/home or optimizeList tab not found on ' + cdpUrl);
 
   const cm = new CdpClient(mtTab.webSocketDebuggerUrl);
   await cm.connect();
 
   const discovery = await cm.evalFn(async () => {
-    const hf = document.getElementById('hashframe');
-    const w = hf ? hf.contentWindow : window;
-    const wmPoiId = new URL(w.location.href).searchParams.get('wmPoiId') || '';
+    // v1.10.1: Scan top window + all same-origin iframes (skipping ai_beautification etc.) for webpackChunkmrn_product_pc
+    const wins = [window];
+    for (const f of Array.from(document.querySelectorAll('iframe'))) {
+      try { if (f.contentWindow) wins.push(f.contentWindow); } catch {}
+    }
+    const w = wins.find(win => {
+      try { return Array.isArray(win.webpackChunkmrn_product_pc) && win.webpackChunkmrn_product_pc.length > 0; } catch { return false; }
+    });
+    if (!w) throw new Error('webpackChunkmrn_product_pc_not_found_in_any_frame');
     let r;
     w.webpackChunkmrn_product_pc.push([[Math.floor(Math.random() * 1e9)], {}, x => { r = x; }]);
     const api = r(69282);
-    const homeBefore = await api.fetchHomePage({ wmPoiId });
+    let wmPoiId = new URL(w.location.href).searchParams.get('wmPoiId')
+      || (String(window.location.href).match(/wmPoiId=(\d+)/) || [])[1]
+      || '';
+    if (!wmPoiId) {
+      try { wmPoiId = String(r(47140)?.getPoiId?.() || ''); } catch {}
+    }
+    const homeBefore = await api.fetchHomePage(wmPoiId ? { wmPoiId } : {});
+    if (!wmPoiId && homeBefore?.wmPoiId) wmPoiId = String(homeBefore.wmPoiId);
     const recAll = [];
-    const firstRec = await api.fetchList({ effectType: 2, tabType: 1, needAudit: true, pageNum: 1, pageSize: 20, searchWord: '' });
-    if (firstRec?.spus?.length) recAll.push(...firstRec.spus);
-    const recPages = Math.ceil(Number(firstRec?.totalCount || 0) / 20);
-    for (let start = 2; start <= recPages; start += 8) {
-      const nums = [];
-      for (let p = start; p < Math.min(start + 8, recPages + 1); p++) nums.push(p);
-      const got = await Promise.all(nums.map(pageNum => api.fetchList({ effectType: 2, tabType: 1, needAudit: true, pageNum, pageSize: 20, searchWord: '' })));
-      for (const g of got) recAll.push(...(g?.spus || []));
+    for (let pageNum = 1; pageNum <= 50; pageNum++) {
+      const res = await api.fetchList({ ...(wmPoiId ? { wmPoiId } : {}), effectType: 2, tabType: 1, needAudit: true, pageNum, pageSize: 50, searchWord: '' });
+      const spus = res?.spus || [];
+      if (!spus.length) break;
+      recAll.push(...spus);
+      const total = Number(res?.totalCount || 0);
+      if (total > 0 ? pageNum * 50 >= total : spus.length < 50) break;
     }
     const et7Ids = [];
-    const first7 = await api.fetchList({ effectType: 7, needAudit: true, pageNum: 1, pageSize: 20, searchWord: '' });
-    et7Ids.push(...(first7?.spus || []).map(x => String(x.id)));
-    const pages7 = Math.ceil(Number(first7?.totalCount || 0) / 20);
-    for (let start = 2; start <= pages7; start += 8) {
-      const nums = [];
-      for (let p = start; p < Math.min(start + 8, pages7 + 1); p++) nums.push(p);
-      const got = await Promise.all(nums.map(pageNum => api.fetchList({ effectType: 7, needAudit: true, pageNum, pageSize: 20, searchWord: '' })));
-      for (const g of got) et7Ids.push(...(g?.spus || []).map(x => String(x.id)));
+    for (let pageNum = 1; pageNum <= 50; pageNum++) {
+      const res = await api.fetchList({ ...(wmPoiId ? { wmPoiId } : {}), effectType: 7, needAudit: true, pageNum, pageSize: 100, searchWord: '' });
+      const spus = res?.spus || [];
+      if (!spus.length) break;
+      et7Ids.push(...spus.map(x => String(x.id)));
+      const total = Number(res?.totalCount || 0);
+      // v1.10.1: Never stop on spus.length < 100 when totalCount > pageNum * 100 (server post-filtering can return 97 < 100 on page 1!)
+      if (total > 0 ? pageNum * 100 >= total : spus.length < 100) break;
     }
     return { wmPoiId, homeBefore, recAll, et7Ids };
   }, null);
@@ -195,8 +207,14 @@ async function runCli() {
 
   const chunks = chunkIds(filtered.safeIds, chunkSize);
   const execRes = await cm.evalFn(async ({ wmPoiId, chunks }) => {
-    const hf = document.getElementById('hashframe');
-    const w = hf ? hf.contentWindow : window;
+    const wins = [window];
+    for (const f of Array.from(document.querySelectorAll('iframe'))) {
+      try { if (f.contentWindow) wins.push(f.contentWindow); } catch {}
+    }
+    const w = wins.find(win => {
+      try { return Array.isArray(win.webpackChunkmrn_product_pc) && win.webpackChunkmrn_product_pc.length > 0; } catch { return false; }
+    });
+    if (!w) throw new Error('webpackChunkmrn_product_pc_not_found_in_any_frame');
     let r;
     w.webpackChunkmrn_product_pc.push([[Math.floor(Math.random() * 1e9)], {}, x => { r = x; }]);
     // v1.9.1: module 88988 may not be lazy-loaded yet on manager/home; scan loaded modules or fall back to direct fetch

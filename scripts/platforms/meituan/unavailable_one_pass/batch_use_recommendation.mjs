@@ -15,7 +15,9 @@
  *      - Skip any recommendation proposing affirmative gift/giveaway attributes (Rule 35).
  */
 import fs from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 export function isGiftAffirmativeRecommendation(recommendItems = [], productName = '', options = {}) {
   const recJson = JSON.stringify(recommendItems || []);
@@ -286,7 +288,7 @@ async function runCli() {
   }, null, 2));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   runCli().catch((err) => {
     console.error(err);
     process.exit(1);

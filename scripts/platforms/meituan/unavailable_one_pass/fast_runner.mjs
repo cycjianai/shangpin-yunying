@@ -17,7 +17,9 @@
  *   node fast_runner.mjs --cdp-url http://127.0.0.1:9222 --mode scan --out /tmp/v2_scan.json [--frozen-cohort cohort.json] [--limit 50]
  */
 import fs from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { buildV2EditUrl } from './engine.mjs';
 import { shouldContinueQualityListPagination } from './v19_guards.mjs';
 
@@ -277,7 +279,7 @@ async function runCli() {
   console.log(JSON.stringify({ ...summary, scannedCount: scanned.length, savedTo: outFile || null }, null, 2));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   runCli().catch((err) => {
     console.error(err);
     process.exit(1);
